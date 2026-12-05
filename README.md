@@ -14,7 +14,7 @@ truth about what exists today; a later block's row stays `not yet` until its own
 | Block | What lands | State |
 |---|---|---|
 | 1 | MIT licence, this README, the identity gate and its self-test, gitleaks, CI | in this PR |
-| 2 | `terraform/modules/proxmox_vm`, an example, `tofu fmt`/`validate`, `tflint`, mock test | not yet |
+| 2 | `terraform/modules/proxmox_vm`, an example, `tofu fmt`/`validate`, `tflint`, mock tests | in this PR |
 | 3 | Ansible `base` and `docker` roles, one molecule scenario | not yet |
 | 4 | Ansible `edge` and `fail2ban` roles, rendered-compose validation | not yet |
 | 5 | Evidence table, scope statement, verify runbook | not yet |
@@ -48,6 +48,12 @@ would be a map of exactly the things it forbids.
 | Key material | SSH public key blobs, private-key headers, WireGuard-shaped keys | nothing: there is no reason for key material in a sample |
 | Host names | role-shaped machine names, hypervisor and container-host names | prose that merely contains a hyphen |
 
+One file is not read at all, and the run says so: a generated dependency lock file
+(`.terraform.lock.hcl`). Its `h1:` hashes are 43 base64 characters and a padding `=`, which is
+exactly the shape of a WireGuard key, and every byte of it is provider metadata rather than prose.
+The skip is by **exact basename**, it is counted and printed on every run, and no file a person
+wrote can reach it.
+
 Two design rules are worth naming, because both were bought with a failure:
 
 - **The self-test calls the same function the scan calls.** A test that asks the patterns whether they
@@ -80,8 +86,35 @@ pass` rather than implying a coverage it does not have.
 the working tree and the full history. The two tools answer different questions: `gitleaks` looks for
 credentials, this gate looks for identity, and neither is a substitute for the other.
 
-## What this is not
+## Terraform: one module, one example
 
+`terraform/modules/proxmox_vm` clones an existing cloud-init template into one guest per entry in a
+map, attaches it to a bridge, and starts it. Placement, VM ID, sizing and address are **inputs**:
+the module invents none of them, because a guess in any of those is a collision that surfaces weeks
+later as "the box cannot reach anything".
+
+```sh
+tofu -chdir=terraform/modules/proxmox_vm init -backend=false && tofu -chdir=terraform/modules/proxmox_vm test
+tofu -chdir=terraform/examples/basic-vm  init -backend=false && tofu -chdir=terraform/examples/basic-vm validate
+tflint --recursive
+```
+
+| Checked in CI | How |
+|---|---|
+| formatting | `tofu fmt -recursive -check` |
+| schema | `tofu init -backend=false` then `tofu validate`, in the module and in the example |
+| static analysis | `tflint`, ruleset pinned, `terraform_documented_variables`/`_outputs` on |
+| behaviour (7 cases) | `tofu test` with `mock_provider`: the map expands one guest per entry, every input reaches the resource, and four validations refuse the values they exist for (reserved VM ID, address without a prefix length, undersized memory, a key that is not a key) |
+
+The tests prove the module's logic, and no more: they cannot prove a Proxmox host accepts the
+request, because that needs a host. `docs/VERIFY.md` (block 5) carries the dated manual check on a
+disposable guest. **No plan runs in CI**, because a plan is an action against somebody's hypervisor.
+
+Two lock files are committed, one per directory `tofu init` runs in - the module (its tests make it
+a root) and the example. A version range without a lock file is a promise the next `init` can
+silently break.
+
+## What this is not
 - Not a production system, and not a claim to have operated one.
 - No `apply` against a live estate, and no Terraform state or remote backend in this repository.
 - No DNS, no certificate issuance, no provisioned public host: the edge stack is rendered and

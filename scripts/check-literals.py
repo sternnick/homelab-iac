@@ -47,6 +47,12 @@ BINARY_SUFFIXES = {
     ".mp4", ".webm", ".mov", ".mp3", ".wav", ".so", ".a", ".o",
 }
 
+# Files a tool writes, where every byte is provider metadata and there is no prose surface. The
+# dependency lock file is the only one: its `h1:` hashes are 43 base64 characters and a padding `=`,
+# which is exactly the shape of a WireGuard key. Skipped by EXACT basename, counted, and printed -
+# the narrowest exemption this gate has, and it cannot be reached by a file somebody wrote.
+GENERATED_NAMES = {".terraform.lock.hcl"}
+
 # Files that must never be tracked at all, whatever they contain.
 FORBIDDEN_SUFFIXES = {".pem", ".key", ".p12", ".pfx", ".tfstate", ".kdbx", ".ppk"}
 FORBIDDEN_NAMES = {"tfplan", "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa"}
@@ -265,7 +271,9 @@ def load_deny_list(path: pathlib.Path | None) -> list[str]:
     return out
 
 
-def candidate_files(include_untracked: bool) -> tuple[list[pathlib.Path], list[str], int, list[str]]:
+def candidate_files(
+    include_untracked: bool,
+) -> tuple[list[pathlib.Path], list[str], int, int, list[str]]:
     """The files that would be published.
 
     Returns (files to scan, every name considered, skipped count, problems). The name list is kept
@@ -289,15 +297,19 @@ def candidate_files(include_untracked: bool) -> tuple[list[pathlib.Path], list[s
             ).stdout.split(b"\0")
             names += [n.decode("utf-8", "surrogateescape") for n in extra if n]
     except (subprocess.CalledProcessError, FileNotFoundError) as exc:
-        return [], [], 0, [f"git could not list files: {exc}"]
+        return [], [], 0, 0, [f"git could not list files: {exc}"]
 
     deny_rel = LOCAL_LITERALS.relative_to(ROOT).as_posix()
     files: list[pathlib.Path] = []
     skipped = 0
+    generated = 0
     for name in sorted(set(names)):
         path = ROOT / name
         if name == deny_rel:
             skipped += 1  # never read: reading it would print what it protects
+            continue
+        if path.name in GENERATED_NAMES:
+            generated += 1
             continue
         if path.suffix.lower() in BINARY_SUFFIXES:
             skipped += 1
@@ -306,7 +318,7 @@ def candidate_files(include_untracked: bool) -> tuple[list[pathlib.Path], list[s
             skipped += 1
             continue
         files.append(path)
-    return files, sorted(set(names)), skipped, problems
+    return files, sorted(set(names)), skipped, generated, problems
 
 
 def forbidden_paths(names: list[str]) -> list[str]:
@@ -444,6 +456,13 @@ def self_test() -> int:
         print(f"  {'PASS' if ok else 'FAIL'}  allowlist rejects an empty reason")
         failures += 0 if ok else 1
 
+        # The generated-file skip is by exact basename, so nothing a person wrote can reach it.
+        ok = (".terraform.lock.hcl" in GENERATED_NAMES
+              and "lock.hcl" not in GENERATED_NAMES
+              and "my.terraform.lock.hcl" not in GENERATED_NAMES)
+        print(f"  {'PASS' if ok else 'FAIL'}  generated-file skip matches one exact name")
+        failures += 0 if ok else 1
+
         # An unreadable input is NOT EVALUATED, never clean.
         unreadable = tmpdir / "unreadable.txt"
         unreadable.write_bytes(b"\xff\xfe\x00binary\x00")
@@ -477,7 +496,7 @@ def main(argv: list[str]) -> int:
     deny = load_deny_list(deny_path)
 
     allow, allow_problems = read_allowlist(ALLOW_FILE)
-    files, names, skipped, file_problems = candidate_files(args.all)
+    files, names, skipped, generated, file_problems = candidate_files(args.all)
     problems = allow_problems + file_problems
     if problems:
         for problem in problems:
@@ -501,7 +520,8 @@ def main(argv: list[str]) -> int:
     deny_state = f"{len(deny)} entries" if deny else "not configured (shape checks only)"
     print(
         f"check-literals: {len(files)} files scanned ({mode}), {skipped} not read "
-        f"(binary, absent, or the deny list itself), "
+        f"(binary, absent, or the deny list itself), {generated} generated file(s) not scanned "
+        f"(dependency lock hashes), "
         f"{findings} findings, deny list: {deny_state}, allowlist: {len(allow)} entr"
         f"{'y' if len(allow) == 1 else 'ies'}"
     )
