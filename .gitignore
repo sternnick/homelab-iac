@@ -1,0 +1,41 @@
+# Terraform / OpenTofu: state and plans are local and disposable, never committed.
+.terraform/
+.terraform.tfstate.lock.info
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+crash.log
+override.tf
+override.tf.json
+*_override.tf
+
+# Ansible
+*.retry
+.ansible/
+.molecule/
+.venv/
+__pycache__/
+*.pyc
+
+# The deny list. It names the things that must not be named, so it must not be published.
+# CI supplies the same list through a repository secret instead.
+config/literals.local.txt
+
+# Local secrets and keys.
+.env
+!*.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.kdbx
+id_rsa
+id_ed25519
+id_ecdsa
+
+# Editors and OS noise.
+.DS_Store
+*.swp
+.idea/
+.vscode/

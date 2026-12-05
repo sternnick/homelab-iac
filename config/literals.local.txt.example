@@ -1,0 +1,17 @@
+# Gitignored. Copy to config/literals.local.txt, or let CI build it from the repository secret.
+#
+# One literal per line, matched case-insensitively as a substring of any line in any scanned file.
+# A match fails the build and is reported as `deny-list #N`, so the value itself never appears in
+# a log, a PR or a screenshot of a failing run.
+#
+# What belongs here: the things that are not guessable from a shape - your public domain, the
+# names of your machines, an internal service name, an e-mail alias you actually use.
+#
+# What does NOT belong here: addresses, key material, or anything a shape rule already catches.
+# Those are caught without a list, and putting them here only copies them somewhere new.
+#
+# Placeholders below are inert: they name no real host, and the gate ignores lines starting with #.
+#
+# <your-domain>.<public-tld>
+# <machine-name>.<your-domain>
+# <internal-service-name>

@@ -1,0 +1,9 @@
+[extend]
+# Keep the default rule set, and add nothing that weakens it.
+useDefault = true
+
+[[allowlists]]
+description = """The deny list is not a scanned file. It names the domains and hosts that must never appear
+in this repository, it is never committed (it arrives from a CI secret or a gitignored local file), and
+scanning it would only echo the thing it protects."""
+paths = ['''config/literals\.local\.txt''']
