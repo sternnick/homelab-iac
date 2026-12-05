@@ -1,0 +1,35 @@
+---
+- name: Install the SSH server
+  ansible.builtin.apt:
+    name: openssh-server
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+# A drop-in, not an edit: a package update may replace sshd_config, and a drop-in survives it. The
+# `validate` argument is the difference between a config change and a lockout - sshd refuses to
+# restart on a file it cannot parse, and the handler runs only after this task passes.
+- name: Install the hardening drop-in
+  ansible.builtin.template:
+    src: 00-hardening.conf.j2
+    dest: /etc/ssh/sshd_config.d/00-hardening.conf
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/sbin/sshd -t -f %s
+  notify: Restart sshd
+
+- name: Assert the effective configuration before anything restarts
+  ansible.builtin.command:
+    cmd: /usr/sbin/sshd -T
+  register: base_sshd_effective
+  changed_when: false
+  check_mode: false
+
+- name: Fail when the effective configuration is not the one this role wrote
+  ansible.builtin.assert:
+    that:
+      - "'permitrootlogin no' in base_sshd_effective.stdout"
+      - "'passwordauthentication no' in base_sshd_effective.stdout"
+      - "('maxauthtries ' ~ base_ssh_max_auth_tries) in base_sshd_effective.stdout"
+    fail_msg: "sshd -T does not agree with the drop-in; a config file that is present is not a config that is in force."

@@ -1,0 +1,8 @@
+---
+# The production profile, not the default one. It is the profile that refuses an unqualified module
+# name, a task without a name, a var without the role's prefix and a file whose mode is left to the
+# umask - each of which is a defect that survives review because it looks ordinary.
+#
+# Run from this directory (`cd ansible && ansible-lint .`): `roles_path = roles` in ansible.cfg is
+# relative to the working directory, which is also how the test harness runs the playbook.
+profile: production

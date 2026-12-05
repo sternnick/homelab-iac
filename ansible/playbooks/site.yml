@@ -1,0 +1,13 @@
+---
+# One playbook, two roles, in the order that matters: the account and the SSH configuration first,
+# because everything after them assumes there is still a way in.
+- name: Prepare a host to run containers
+  hosts: all
+  become: true
+  gather_facts: true
+
+  roles:
+    - role: base
+      tags: [base]
+    - role: docker
+      tags: [docker]

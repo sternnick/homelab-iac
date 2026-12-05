@@ -1,0 +1,29 @@
+---
+# One decision per variable, and no `latest` anywhere: an image tag that floats is a deployment
+# that changes without a commit.
+
+docker_manage_repository: true
+docker_apt_key_url: "https://download.docker.com/linux/ubuntu/gpg"
+# The key's digest, so "we fetched a key" becomes "we fetched THE key". Bump it deliberately, in a
+# commit that says why, when Docker rotates the signing key.
+docker_apt_key_sha256: "1500c1f56fa9e26b9b8f42452a553675796ade0807cdce11975eb98170b3a570"
+docker_apt_keyring: /etc/apt/keyrings/docker.asc
+docker_apt_uri: "https://download.docker.com/linux/ubuntu"
+docker_packages:
+  - docker-ce
+  - docker-ce-cli
+  - containerd.io
+  - docker-buildx-plugin
+  - docker-compose-plugin
+
+docker_daemon_log_driver: json-file
+docker_daemon_log_max_size: "10m"
+docker_daemon_log_max_file: "3"
+docker_daemon_live_restore: true
+docker_daemon_no_new_privileges: true
+docker_daemon_data_root: /var/lib/docker
+
+# A real host runs the daemon. A container is not a host: nested dockerd needs a writable cgroup
+# tree and a backing filesystem that can hold overlayfs, and the CI instance has neither reliably.
+# Turning this off is the CI instance saying so, not the role pretending it started something.
+docker_manage_service: true
