@@ -72,3 +72,59 @@ jobs:
 
       - name: Secret scan - full history
         run: gitleaks git . --config .gitleaks.toml --redact --verbose --log-opts="--all"
+
+  terraform:
+    name: terraform
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up OpenTofu
+        uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f # v1
+        with:
+          tofu_version: "1.13.1"
+          tofu_wrapper: false
+
+      - name: Formatting
+        run: tofu fmt -check -recursive terraform
+
+      # The module's tests run here because the module is a root module in its own tests: the
+      # assertions read the resources directly and `expect_failures` can name its variables.
+      - name: Module - init, validate, test
+        working-directory: terraform/modules/proxmox_vm
+        run: |
+          set -euo pipefail
+          tofu init -backend=false -input=false
+          tofu validate
+          tofu test
+
+      - name: Example - init, validate, test
+        working-directory: terraform/examples/basic-vm
+        run: |
+          set -euo pipefail
+          tofu init -backend=false -input=false
+          tofu validate
+          tofu test
+
+      - name: Install tflint (pinned, checksum verified)
+        env:
+          TFLINT_VERSION: "0.66.0"
+          TFLINT_LINUX_AMD64_SHA256: "22be11cadc25cd02401e94c0ccc91aa63467debb8485c2a755d98f4c0a9d1e2e"
+        run: |
+          set -euo pipefail
+          url="https://github.com/terraform-linters/tflint/releases/download/v${TFLINT_VERSION}/tflint_linux_amd64.zip"
+          curl -sSfLo /tmp/tflint.zip "$url"
+          echo "${TFLINT_LINUX_AMD64_SHA256}  /tmp/tflint.zip" | sha256sum -c -
+          unzip -q /tmp/tflint.zip -d /tmp/tflint-bin
+          install -m 0755 /tmp/tflint-bin/tflint /usr/local/bin/tflint
+          tflint --version
+
+      # No `tflint --init`: the terraform ruleset is bundled in 0.66.0, and asking tflint to install
+      # a plugin it already has turns one unauthenticated GitHub API call into a way for a clean
+      # change to fail (measured: 403 rate limit exceeded on a shared runner, 2026-12-05).
+      - name: tflint
+        run: tflint --recursive

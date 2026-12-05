@@ -3,6 +3,11 @@
 useDefault = true
 
 [[allowlists]]
+description = """Provider binaries that `tofu init` downloads into .terraform/. Third-party executables,
+gitignored, never committed, and a megabyte of ELF is not a place a secret hides in this repository."""
+paths = ['''\.terraform/''']
+
+[[allowlists]]
 description = """The deny list is not a scanned file. It names the domains and hosts that must never appear
 in this repository, it is never committed (it arrives from a CI secret or a gitignored local file), and
 scanning it would only echo the thing it protects."""
