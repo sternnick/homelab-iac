@@ -1,0 +1,15 @@
+# Exemptions to scripts/check-literals.py.
+#
+# Format, one line per entry:   path | reason | max
+#
+#   path    repository-relative, exact (never a glob, never a directory)
+#   reason  why the findings there are not a leak; an empty or trivial reason is rejected
+#   max     how many findings this file may contain. A file with MORE than its declared number
+#           fails, which is the point: an exemption is a measured allowance, not a blanket.
+#
+# A declared path that does not exist fails the gate. So does an entry with no reason. Both are
+# checked on every run, because an exemption nobody can see is a hole that looks like policy.
+#
+# This list is EMPTY on purpose. Every line here is a place a leak can hide, and the first block of
+# this repository contains no leak: the gate's own self-test assembles its fixtures at run time, so
+# this file passes its own scan without asking for an exemption.
