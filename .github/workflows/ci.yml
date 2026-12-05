@@ -123,8 +123,8 @@ jobs:
           install -m 0755 /tmp/tflint-bin/tflint /usr/local/bin/tflint
           tflint --version
 
+      # No `tflint --init`: the terraform ruleset is bundled in 0.66.0, and asking tflint to install
+      # a plugin it already has turns one unauthenticated GitHub API call into a way for a clean
+      # change to fail (measured: 403 rate limit exceeded on a shared runner, 2026-12-05).
       - name: tflint
-        run: |
-          set -euo pipefail
-          tflint --init
-          tflint --recursive
+        run: tflint --recursive

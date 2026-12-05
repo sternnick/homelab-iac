@@ -3,16 +3,14 @@ config {
   call_module_type = "local"
 }
 
-# The recommended preset is a floor, not a ceiling: these three catch the mistakes that survive a
-# review because they look tidy - an undocumented variable, an output nobody reads, a provider that
-# is required and never used.
-plugin "terraform" {
-  enabled = true
-  preset  = "recommended"
-  source  = "github.com/terraform-linters/tflint-ruleset-terraform"
-  version = "0.17.0"
-}
-
+# No `plugin` block on purpose. TFLint 0.66 bundles the terraform ruleset, and declaring the plugin
+# anyway makes `tflint --init` fetch a release from the GitHub API - which on a shared CI runner
+# answered 403 "rate limit exceeded" on 2026-12-05 and failed a job whose code was clean. A gate that
+# depends on an unauthenticated third-party API is a gate that fails for reasons unrelated to the
+# change, and the usual reaction to that is to switch it off.
+#
+# The rules below are the ones worth having beyond the recommended preset: an undocumented variable,
+# an output nobody reads, a provider that is required and never used.
 rule "terraform_documented_variables" {
   enabled = true
 }
