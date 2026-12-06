@@ -131,6 +131,11 @@ tables above, and would be wrong to.
 
 ## The manual run: procedure, and what it must not touch
 
+**Out of scope by decision, not pending.** Everything in this section is written for a run that this
+repository has decided not to make, so it is a design record rather than a task: the safety railings
+are the part worth keeping, and no dated result for them exists or is coming. What this sample does
+claim is claimed in the tables above and proved by CI.
+
 One guest, created by `terraform/examples/basic-vm` on one approved node, destroyed at the end of the
 same session. Nothing else on that node - not another guest, not a bridge, not a datastore, not a
 firewall rule - is in scope, and a step that would change one is a step that stops the run.
@@ -210,7 +215,7 @@ recovery is real because the same socket answers after one named command. It say
 whether the filter would have caught a slower attacker - that is a `maxretry` and `findtime` judgement,
 not a fact.
 
-### What gets written into the table below
+### What a run would be recorded as, if one were ever authorised
 
 **Masked, always.** Node name, VM ID, address, bridge, template ID and the operator key are identity
 or credentials, and the gate will fail the commit if they appear. The convention is the one the gate
@@ -218,21 +223,8 @@ prints: `192.0.2.x` for a real address, `<node>` for a host, `sha256:<first 12>.
 the ban/banless fact stated in words rather than as an IP. A record that cannot be published without
 redacting it is a record that should have been written redacted.
 
-Block 6 performed a single manual run on a disposable guest and recorded it here. Until then every
-field below is empty on purpose, because a filled-in template would be a claim nobody made.
-
-| Field | Value |
-|---|---|
-| Date (UTC) | *not yet performed* |
-| Guest | *not yet performed* |
-| Host OS / versions | *not yet performed* |
-| `tofu plan` / `apply` result | *not yet performed* |
-| First converge, `PLAY RECAP` | *not yet performed* |
-| Second converge, `changed=` | *not yet performed* |
-| Edge stack running (`docker compose ps`) | *not yet performed* |
-| Certificate issued | *not yet performed* |
-| A real ban (client blocked, then unbanned) | *not yet performed* |
-| Removed afterwards | *not yet performed* |
+**No dated manual run is recorded here, and none is pending: a live run on real infrastructure is out
+of scope by decision, so this repository's evidence is the sample and CI alone.**
 
 ## Last full run
 
