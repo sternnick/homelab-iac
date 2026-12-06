@@ -143,21 +143,35 @@ field below is empty on purpose, because a filled-in template would be a claim n
 
 ## Last full run
 
-`ci` run **#14**, 2026-12-06, commit `e39fd8a3`:
-https://github.com/sternnick/homelab-iac/actions/runs/47641616494
+Run **#15**, 2026-12-06, on `main` at `3367b7d0` (the merge of PR #4):
+https://github.com/sternnick/homelab-iac/actions/runs/47643117238
+
+That is the run the claim table above describes, because it is the newest one on `main`. It goes
+stale on every merge, so check rather than trusting it:
+
+```sh
+gh run list --repo sternnick/homelab-iac --workflow ci --branch main --limit 1
+```
+
+`sanitize` pass 8 s - `terraform` pass 9 s - `ansible` pass 2 m 58 s
 
 ```
-sanitize   pass      6s
-terraform  pass      9s
-ansible    pass   3m12s
-
 === converge (run 1) ===
 localhost : ok=44   changed=30   unreachable=0    failed=0    skipped=7    rescued=0    ignored=0
 === converge (run 2) - every task must report ok, none changed ===
 localhost : ok=41   changed=0    unreachable=0    failed=0    skipped=6    rescued=0    ignored=0
+=== the firewall guard refuses an empty allow list ===
+localhost : ok=2    changed=0    unreachable=0    failed=0    skipped=0    rescued=1    ignored=0
+=== the edge guard refuses to start a stack on the published placeholder secret ===
+localhost : ok=2    changed=0    unreachable=0    failed=0    skipped=0    rescued=1    ignored=0
+=== take the rendered compose file out for the job to validate ===
+rendered compose: .../ansible/tests/.rendered/docker-compose.yml (99 lines)
 === verify ===
 localhost : ok=32   changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
 ```
 
-`ok=32` in the `verify` stage counts tasks, not assertions; the stage contains 15 assert tasks
+The two `rescued=1` lines are the negative tests: in each, the `rescue` block asserts *why* the role
+failed, so a refusal that fired for an unrelated reason still reddens the stage.
+
+`ok=32` in the `verify` stage counts tasks, not assertions; that stage contains 15 assert tasks
 (`grep -c 'assert:' ansible/tests/verify.yml`) plus the reads they assert on.
