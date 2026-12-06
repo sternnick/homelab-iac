@@ -236,8 +236,8 @@ field below is empty on purpose, because a filled-in template would be a claim n
 
 ## Last full run
 
-Run **#21**, 2026-12-06, on `main` at `5b428d8` (the merge of PR #5):
-https://github.com/sternnick/homelab-iac/actions/runs/47645596349
+Run **#24**, 2026-12-06, on `main` at `ed42888` (the merge of PR #6):
+https://github.com/sternnick/homelab-iac/actions/runs/47662574986
 
 That is the newest green run on the default branch, which is the run the claim table above describes.
 It goes stale on every merge, so check it rather than trusting the number here:
@@ -246,7 +246,7 @@ It goes stale on every merge, so check it rather than trusting the number here:
 gh run list --repo sternnick/homelab-iac --workflow ci --branch main --limit 1
 ```
 
-`sanitize` pass 8 s - `terraform` pass 11 s - `ansible` pass 1 m 55 s
+`sanitize` pass 6 s - `terraform` pass 8 s - `ansible` pass 2 m 14 s
 
 ```
 === converge (run 1) ===
@@ -263,8 +263,8 @@ rendered compose: .../ansible/tests/.rendered/docker-compose.yml (99 lines)
 localhost : ok=32   changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
 ```
 
-Job wall-clock is a property of the runner, not of the code: the same tree has taken 115 s and 178 s.
-The recaps above are what the stages assert, and those are stable.
+Job wall-clock is a property of the runner, not of the code: the same tree has taken 115 s, 134 s and
+178 s in this job. The recaps above are what the stages assert, and those are stable.
 
 The two `rescued=1` lines are successes, and they read like failures unless said otherwise: each
 `rescue` block asserts *why* the role refused, so a refusal that fired for an unrelated reason still

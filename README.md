@@ -22,8 +22,8 @@ which is why one row below the newest is always the odd one out.
 | 2 | `terraform/modules/proxmox_vm`, an example, `tofu fmt`/`validate`, `tflint`, mock tests | merged in #2 |
 | 3 | Ansible `base` and `docker` roles, a disposable-instance test that proves idempotence | merged in #3 |
 | 4 | Ansible `edge` and `fail2ban` roles, rendered-compose validation | merged in #4 |
-| 5 | Evidence table, scope statement, verify runbook | #5, this PR |
-| 6 | One dated manual run on a disposable guest, and the portfolio link | not yet |
+| 5 | Evidence table, scope statement, verify runbook | merged in #5 |
+| 6 | One dated manual run on a disposable guest, and the portfolio link | part 1 merged in #6; the dated manual run has not been performed |
 
 ## Why the gate comes before the code
 
