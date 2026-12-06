@@ -1,0 +1,16 @@
+# Managed by the base role. Do not edit: the next run overwrites this file.
+#
+# A drop-in rather than an edit to sshd_config, because a package update replaces the latter and
+# leaves this one alone. The `00-` prefix is load-bearing: sshd takes the first value it meets for
+# a keyword, and a later drop-in that says the opposite must not win.
+Port {{ base_ssh_port }}
+PermitRootLogin {{ base_ssh_permit_root_login }}
+PasswordAuthentication {{ base_ssh_password_authentication }}
+KbdInteractiveAuthentication no
+PermitEmptyPasswords no
+MaxAuthTries {{ base_ssh_max_auth_tries }}
+ClientAliveInterval {{ base_ssh_client_alive_interval }}
+ClientAliveCountMax {{ base_ssh_client_alive_count_max }}
+X11Forwarding no
+AllowAgentForwarding no
+AllowTcpForwarding no

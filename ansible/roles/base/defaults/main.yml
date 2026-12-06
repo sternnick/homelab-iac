@@ -1,0 +1,31 @@
+---
+# Every variable carries the role's name. That is not decoration: an unprefixed `admin_user` in a
+# role collides with another role's silently, and the collision surfaces the day two roles meet on
+# one host.
+
+base_admin_user: deploy
+base_admin_shell: /bin/bash
+base_admin_groups:
+  - sudo
+base_admin_sudo_nopasswd: true
+
+# Empty on purpose. A key committed to a repository is a key in every clone, every backup and every
+# screenshot; the repository's identity gate refuses one, and so does this default.
+base_admin_ssh_keys: []
+
+base_ssh_port: 22
+base_ssh_permit_root_login: "no"
+base_ssh_password_authentication: "no"
+base_ssh_max_auth_tries: 3
+base_ssh_client_alive_interval: 300
+base_ssh_client_alive_count_max: 2
+
+base_manage_firewall: true
+base_firewall_default_incoming: deny
+base_firewall_logging: low
+# CIDRs permitted to reach base_ssh_port. Empty is a refusal, not a default: see tasks/firewall.yml.
+base_admin_sources: []
+
+base_unattended_upgrades_enabled: true
+
+base_journald_system_max_use: "200M"

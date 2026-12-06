@@ -12,3 +12,15 @@ description = """The deny list is not a scanned file. It names the domains and h
 in this repository, it is never committed (it arrives from a CI secret or a gitignored local file), and
 scanning it would only echo the thing it protects."""
 paths = ['''config/literals\.local\.txt''']
+
+# A pinned GPG key DIGEST is not a credential, and the allowance must be the VALUE, not the file.
+# The first version of this entry scoped it with `paths` + `condition = "AND"`, which in gitleaks
+# 8.30.1 does not mean what it reads like: the whole file became exempt, proved by planting a
+# canonical AWS access key in the same file and watching the scan report "no leaks found". It now
+# names the one published digest (regexTarget = "secret", no path scope), so any other value - or
+# any other rule - in that file still fails. Rotating Docker's signing key changes this line in the
+# same commit as the digest, which is the review the pin is supposed to get.
+[[allowlists]]
+description = """Docker's published signing-key digest, pinned by the docker role."""
+regexTarget = "secret"
+regexes = ['''^1500c1f56fa9e26b9b8f42452a553675796ade0807cdce11975eb98170b3a570$''']

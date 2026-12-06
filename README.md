@@ -15,7 +15,7 @@ truth about what exists today; a later block's row stays `not yet` until its own
 |---|---|---|
 | 1 | MIT licence, this README, the identity gate and its self-test, gitleaks, CI | in this PR |
 | 2 | `terraform/modules/proxmox_vm`, an example, `tofu fmt`/`validate`, `tflint`, mock tests | in this PR |
-| 3 | Ansible `base` and `docker` roles, one molecule scenario | not yet |
+| 3 | Ansible `base` and `docker` roles, a disposable-instance test that proves idempotence | in this PR |
 | 4 | Ansible `edge` and `fail2ban` roles, rendered-compose validation | not yet |
 | 5 | Evidence table, scope statement, verify runbook | not yet |
 | 6 | One dated manual run on a disposable guest, and the portfolio link | not yet |

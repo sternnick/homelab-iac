@@ -39,3 +39,9 @@ id_ecdsa
 *.swp
 .idea/
 .vscode/
+
+# Real inventories and variable files: created from the examples, never committed.
+ansible/inventory/hosts.yml
+ansible/group_vars/all.yml
+ansible/group_vars/vault.yml
+ansible/tests/vars.test.yml

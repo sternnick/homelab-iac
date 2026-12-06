@@ -1,0 +1,20 @@
+---
+# Copy to group_vars/all.yml (gitignored) and replace every value.
+#
+# The administrative account. `base_admin_ssh_keys` is empty here on purpose: the identity gate
+# refuses key material in a file, and a key in a repository is a key in a backup, a log and a
+# screenshot. Pass the operator's keys with `--extra-vars` from a file outside the repository, or
+# add them to the gitignored copy.
+base_admin_user: deploy
+base_admin_groups:
+  - sudo
+base_admin_ssh_keys: []
+
+# Who may reach 22/tcp. Empty is a refusal, not a default: the role fails rather than enable a
+# default-deny firewall that would cut the session doing the enabling.
+base_admin_sources:
+  - 192.0.2.0/24
+
+base_manage_firewall: true
+base_unattended_upgrades_enabled: true
+base_journald_system_max_use: "200M"

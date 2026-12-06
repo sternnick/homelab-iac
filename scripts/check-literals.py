@@ -82,6 +82,8 @@ ALLOWED_HOSTS = (
     "ubuntu.com",              # the guest OS
     "openssh.com",             # sshd hardening references
     "kernel.org",              # sysctl references
+    "containerd.io",           # a PACKAGE name, not a host: the container runtime's own package is
+                               # called containerd.io, and it is on a list of things to install
     "example.com",             # the placeholder domain, by definition
     "example.org",
     "example.net",

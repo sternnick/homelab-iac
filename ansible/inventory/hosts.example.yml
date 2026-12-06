@@ -1,0 +1,11 @@
+---
+# An example, not a machine. Addresses are from the documentation range, so this file cannot
+# reach anything if somebody forgets to replace it - and the repository's identity gate refuses
+# a real one, which is the second lock on the same door.
+all:
+  children:
+    edge:
+      hosts:
+        edge-01:
+          ansible_host: 192.0.2.21
+          ansible_user: deploy

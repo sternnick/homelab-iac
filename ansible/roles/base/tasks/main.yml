@@ -1,0 +1,20 @@
+---
+- name: Accounts
+  ansible.builtin.import_tasks: users.yml
+  tags: [base, base-users]
+
+- name: SSH
+  ansible.builtin.import_tasks: sshd.yml
+  tags: [base, base-sshd]
+
+- name: Firewall
+  ansible.builtin.import_tasks: firewall.yml
+  tags: [base, base-firewall]
+
+- name: Unattended upgrades
+  ansible.builtin.import_tasks: updates.yml
+  tags: [base, base-updates]
+
+- name: Journald
+  ansible.builtin.import_tasks: journald.yml
+  tags: [base, base-journald]

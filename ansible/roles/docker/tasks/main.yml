@@ -1,0 +1,74 @@
+---
+- name: Ensure the keyring directory exists
+  ansible.builtin.file:
+    path: "{{ docker_apt_keyring | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: docker_manage_repository | bool
+
+# deb822_repository is a python3-debian client, and python3-debian is not in a minimal Ubuntu
+# server's package set. Installing it here, rather than baking it into the test image, is the
+# difference between a role that works on a fresh host and one that works on a host somebody else
+# already prepared.
+- name: Ensure the repository metadata library
+  ansible.builtin.apt:
+    name: python3-debian
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  when: docker_manage_repository | bool
+
+# The key is fetched as an ASCII-armoured file and referenced with `signed-by`, rather than being
+# added to the global apt keyring: a key that signs one repository must not be able to sign another.
+- name: Fetch the repository signing key
+  ansible.builtin.get_url:
+    url: "{{ docker_apt_key_url }}"
+    dest: "{{ docker_apt_keyring }}"
+    owner: root
+    group: root
+    mode: "0644"
+    checksum: "sha256:{{ docker_apt_key_sha256 }}"
+  when: docker_manage_repository | bool
+
+- name: Add the repository
+  ansible.builtin.deb822_repository:
+    name: docker
+    types: [deb]
+    uris: "{{ docker_apt_uri }}"
+    suites: ["{{ ansible_facts.distribution_release }}"]
+    components: [stable]
+    architectures: ["{{ 'amd64' if ansible_facts.architecture == 'x86_64' else ansible_facts.architecture }}"]
+    signed_by: "{{ docker_apt_keyring }}"
+    state: present
+    enabled: true
+  when: docker_manage_repository | bool
+
+# No cache_valid_time here, unlike the other apt tasks: a repository added seconds ago is not in
+# an index the task was told to consider fresh, and the failure it produces is "Unable to locate
+# package docker-ce", which names neither the cache nor its age.
+- name: Install Docker
+  ansible.builtin.apt:
+    name: "{{ docker_packages }}"
+    state: present
+    update_cache: true
+
+# Validated by the same parser that will read it. A daemon.json with one trailing comma leaves a
+# host whose container runtime refuses to start, and the message names a line number nobody wrote.
+- name: Configure the daemon
+  ansible.builtin.template:
+    src: daemon.json.j2
+    dest: /etc/docker/daemon.json
+    owner: root
+    group: root
+    mode: "0644"
+    validate: python3 -m json.tool %s
+  notify: Restart docker
+
+- name: Enable and start Docker
+  ansible.builtin.service:
+    name: docker
+    state: started
+    enabled: true
+  when: docker_manage_service | bool

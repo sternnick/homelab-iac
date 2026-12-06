@@ -1,0 +1,33 @@
+---
+# A negative test, and the only kind that can prove a guard: run the thing that is supposed to
+# refuse, and assert that it refused for the stated reason. A guard nobody has seen fire is a
+# comment.
+#
+# The empty allow list is supplied on the COMMAND LINE as extra vars, not as task vars, because
+# extra vars outrank task vars - the harness already passes `-e @tests/vars.test.yml`, and a
+# `vars:` here would lose to it silently. A guard test that passes for the wrong reason is worse
+# than no guard test.
+- name: The firewall guard refuses an empty allow list
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: true
+
+  tasks:
+    - name: Run the firewall tasks with no permitted source
+      block:
+        - name: Apply the firewall tasks
+          ansible.builtin.include_role:
+            name: base
+            tasks_from: firewall.yml
+
+        - name: The guard did not fire
+          ansible.builtin.fail:
+            msg: "an empty allow list was accepted: enabling default-deny would have cut every session"
+
+      rescue:
+        - name: The failure is the lockout guard, not something else
+          ansible.builtin.assert:
+            that:
+              - ansible_failed_result.msg is search('lock out')
+            fail_msg: "the role failed, but not with the lockout guard: {{ ansible_failed_result.msg }}"

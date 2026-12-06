@@ -1,0 +1,41 @@
+---
+# One refusal before anything is enabled, because the failure mode is not an error message: it is a
+# host that answers nothing, and a session that is already gone.
+- name: Refuse to enable a default-deny firewall with no permitted source
+  ansible.builtin.fail:
+    msg: >-
+      base_admin_sources is empty. Enabling a default-deny firewall with no permitted source would
+      lock out every administrator, including the session doing the enabling. Set base_admin_sources,
+      or set base_manage_firewall to false on a host where something else owns the policy.
+  when:
+    - base_manage_firewall | bool
+    - base_admin_sources | length == 0
+
+- name: Install ufw
+  ansible.builtin.apt:
+    name: ufw
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  when: base_manage_firewall | bool
+
+- name: Deny incoming by default
+  community.general.ufw:
+    default: "{{ base_firewall_default_incoming }}"
+    direction: incoming
+  when: base_manage_firewall | bool
+
+- name: Allow the administrative sources to reach SSH
+  community.general.ufw:
+    rule: allow
+    port: "{{ base_ssh_port }}"
+    proto: tcp
+    from_ip: "{{ item }}"
+  loop: "{{ base_admin_sources }}"
+  when: base_manage_firewall | bool
+
+- name: Enable the firewall
+  community.general.ufw:
+    state: enabled
+    logging: "{{ base_firewall_logging }}"
+  when: base_manage_firewall | bool

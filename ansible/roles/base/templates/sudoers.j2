@@ -1,0 +1,6 @@
+# Managed by the base role.
+{% if base_admin_sudo_nopasswd | bool %}
+{{ base_admin_user }} ALL=(ALL) NOPASSWD:ALL
+{% else %}
+{{ base_admin_user }} ALL=(ALL) ALL
+{% endif %}

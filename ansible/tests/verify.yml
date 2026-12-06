@@ -1,0 +1,96 @@
+---
+# Assertions, not status codes. Every check below reads the state the system is actually in, because
+# a task that reported `ok` has only said that the module did not raise.
+- name: Verify the host ended in the state the roles describe
+  hosts: localhost
+  connection: local
+  gather_facts: true
+  become: true
+
+  tasks:
+    - name: The administrative account exists
+      ansible.builtin.getent:
+        database: passwd
+        key: "{{ base_admin_user | default('deploy') }}"
+
+    - name: The account is present with a home directory
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.getent_passwd[base_admin_user | default('deploy')] is defined
+          - ansible_facts.getent_passwd[base_admin_user | default('deploy')][4] == '/home/' ~ (base_admin_user | default('deploy'))
+        fail_msg: "the administrative account is missing, or it has no home directory"
+
+    - name: The sudoers fragment validates
+      ansible.builtin.command:
+        cmd: visudo -cf /etc/sudoers.d/90-{{ base_admin_user | default('deploy') }}
+      register: base_verify_visudo
+      changed_when: false
+      failed_when: base_verify_visudo.rc != 0
+
+    # A config file that exists is not a config that is in force. `sshd -T` is what sshd itself
+    # resolved after reading every drop-in in order, and it is the only honest way to assert this.
+    - name: Read the effective SSH configuration
+      ansible.builtin.command:
+        cmd: /usr/sbin/sshd -T
+      register: base_verify_sshd
+      changed_when: false
+
+    - name: The effective SSH configuration is the hardened one
+      ansible.builtin.assert:
+        that:
+          - "'permitrootlogin no' in base_verify_sshd.stdout"
+          - "'passwordauthentication no' in base_verify_sshd.stdout"
+          - "'maxauthtries 3' in base_verify_sshd.stdout"
+          - "'x11forwarding no' in base_verify_sshd.stdout"
+          - "'allowtcpforwarding no' in base_verify_sshd.stdout"
+        fail_msg: "sshd -T disagrees with the drop-in; the file is present and the value is not in force"
+
+    - name: Read the journal cap
+      ansible.builtin.slurp:
+        src: /etc/systemd/journald.conf.d/99-cap.conf
+      register: base_verify_journald
+
+    - name: The journal is capped
+      ansible.builtin.assert:
+        that:
+          - "'SystemMaxUse=200M' in (base_verify_journald.content | b64decode)"
+
+    - name: Read the firewall state
+      ansible.builtin.command:
+        cmd: ufw status verbose
+      register: base_verify_ufw
+      changed_when: false
+
+    - name: The firewall is active and permits the administrative source
+      ansible.builtin.assert:
+        that:
+          - "'Status: active' in base_verify_ufw.stdout"
+          - "'192.0.2.0/24' in base_verify_ufw.stdout"
+        fail_msg: "the firewall is not active, or the permitted source is not the configured one"
+
+    - name: Read the daemon configuration
+      ansible.builtin.slurp:
+        src: /etc/docker/daemon.json
+      register: docker_verify_daemon
+
+    - name: The daemon configuration is valid JSON with the log caps
+      vars:
+        daemon_json: "{{ docker_verify_daemon.content | b64decode | from_json }}"
+      ansible.builtin.assert:
+        that:
+          - daemon_json['log-driver'] == 'json-file'
+          - daemon_json['log-opts']['max-size'] == '10m'
+          - daemon_json['log-opts']['max-file'] == '3'
+          - daemon_json['live-restore'] is true
+          - daemon_json['no-new-privileges'] is true
+        fail_msg: "daemon.json parses but does not carry the values the role claims to set"
+
+    - name: The Docker repository is configured with its key
+      ansible.builtin.stat:
+        path: /etc/apt/sources.list.d/docker.sources
+      register: docker_verify_sources
+
+    - name: The repository file exists
+      ansible.builtin.assert:
+        that:
+          - docker_verify_sources.stat.exists
