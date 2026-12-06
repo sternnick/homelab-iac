@@ -133,8 +133,9 @@ jobs:
     name: ansible
     runs-on: ubuntu-latest
     # A hard ceiling on this job, because a converge that hangs looks exactly like a converge that
-    # is slow, and the difference is a runner nobody can use.
-    timeout-minutes: 12
+    # is slow, and the difference is a runner nobody can use. Four roles now, two of which install
+    # packages over the network, so the ceiling moved from 12 to 20 with this block.
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -167,3 +168,18 @@ jobs:
 
       - name: Converge, converge again, then verify on a disposable container
         run: bash ansible/tests/run.sh
+
+      # The one thing the container cannot do for itself: it has no container runtime, so the compose
+      # parser lives on the runner and not inside it. The harness copies the rendered file out, this
+      # step feeds it to the parser that will act on it, and a missing render is an error rather than
+      # a green check - "NOT EVALUATED" is the word this repository uses for a pass nobody earned.
+      - name: Validate the rendered compose file
+        run: |
+          set -euo pipefail
+          rendered=ansible/tests/.rendered/docker-compose.yml
+          if [ ! -f "${rendered}" ]; then
+              echo "NOT EVALUATED: the harness left no render at ${rendered}" >&2
+              exit 1
+          fi
+          docker compose --file "${rendered}" config --quiet
+          echo "compose config: the file the edge role installed parses and normalises"

@@ -15,6 +15,10 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "${here}/../.." && pwd)"
 image="homelab-iac/ansible-test:1"
 container="homelab-iac-test-$$"
+# Mirrors edge_compose_path in roles/edge/defaults/main.yml. It is written twice on purpose - once
+# in the role, once in the harness that has to find the file - and verify.yml asserts this exact
+# path exists, so a change to one that forgets the other fails a stage instead of copying nothing.
+edge_compose_path="/opt/pangolin/docker-compose.yml"
 
 log() { printf '\n=== %s ===\n' "$*"; }
 
@@ -56,7 +60,7 @@ docker exec "${container}" bash -c 'ssh-keygen -q -t ed25519 -N "" -f /root/test
 # and the first version of this harness silently converged with an empty allow list - which the
 # role's own guard then refused, in a log that looked like a role bug. Extra vars are explicit in
 # the command line and in the log, which is the property that matters here.
-docker exec "${container}" bash -c 'printf "base_admin_ssh_keys:\n  - %s\nbase_admin_sources:\n  - 192.0.2.0/24\nbase_manage_firewall: true\n# A container is not a host: nested dockerd cannot be relied on here, so the instance says so\n# rather than letting the role claim it started a daemon. The manual check runs it on a real guest.\ndocker_manage_service: false\n" "$(cat /root/testkey.pub)" > /work/tests/vars.test.yml'
+docker exec "${container}" bash -c 'printf "base_admin_ssh_keys:\n  - %s\nbase_admin_sources:\n  - 192.0.2.0/24\nbase_manage_firewall: true\n# A container is not a host: nested dockerd cannot be relied on here, so the instance says so\n# rather than letting the role claim it started a daemon. The manual check runs it on a real guest.\ndocker_manage_service: false\n# The same admission, one layer up. This instance has no container runtime at all, so it cannot\n# run `docker compose`: the render is still produced here, and the compose parser validates it in\n# the job, outside the container, in the step named for it. Starting the stack is not claimed.\nedge_manage_services: false\nedge_validate_compose: false\n# The jails must actually start here - that is the assertion the role makes - but a ban is a\n# netfilter operation and a nested container has no reliable one. dummy counts matches and drops\n# nothing, so CI proves the jail is live and the README says banning is not what it proves.\nfail2ban_banaction: dummy\n" "$(cat /root/testkey.pub)" > /work/tests/vars.test.yml'
 
 log "converge (run 1)"
 docker exec --workdir /work "${container}" /opt/ansible/bin/ansible-playbook -i localhost, -c local -e @tests/vars.test.yml playbooks/site.yml --diff
@@ -75,6 +79,20 @@ log "the firewall guard refuses an empty allow list"
 # play's own inputs disagree with the ones the harness supplied.
 docker exec --workdir /work "${container}" /opt/ansible/bin/ansible-playbook -i localhost, -c local \
     -e '{"base_admin_sources": [], "base_manage_firewall": true}' tests/guard.yml
+
+log "the edge guard refuses to start a stack on the published placeholder secret"
+# Same shape as the firewall guard, and the same reason it exists: the refusal is the security
+# property, and a refusal nobody has watched fire is a comment in a task file.
+docker exec --workdir /work "${container}" /opt/ansible/bin/ansible-playbook -i localhost, -c local \
+    -e '{"edge_manage_services": true}' tests/guard-edge.yml
+
+log "take the rendered compose file out for the job to validate"
+mkdir -p "${here}/.rendered"
+docker cp "${container}:${edge_compose_path}" "${here}/.rendered/docker-compose.yml"
+grep -q '@sha256:' "${here}/.rendered/docker-compose.yml" || {
+    echo "the file copied out is not the render: no digest in it" >&2; exit 1; }
+printf 'rendered compose: %s (%s lines)\n' "${here}/.rendered/docker-compose.yml" \
+    "$(wc -l < "${here}/.rendered/docker-compose.yml")"
 
 log "verify"
 docker exec --workdir /work "${container}" /opt/ansible/bin/ansible-playbook -i localhost, -c local tests/verify.yml

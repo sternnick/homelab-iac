@@ -1,0 +1,39 @@
+# Managed by the edge role. Do not edit: the next run overwrites this file.
+#
+# Mode 0600: server.secret is the credential every session, every CSRF token and every connector
+# handshake descends from, and traefik.config_token (when set) guards the endpoint Traefik polls its
+# routing table from. Upstream tells the operator to replace the secret with `openssl rand -hex 32`;
+# the role refuses to *start* the stack while the published placeholder is still in place, so the
+# replacement has to happen in inventory, not in a text editor on the host.
+gerbil:
+  start_port: {{ edge_gerbil_wireguard_port }}
+  base_endpoint: "{{ edge_dashboard_domain }}"
+app:
+  dashboard_url: "https://{{ edge_dashboard_domain }}"
+  log_level: "info"
+  telemetry:
+    # A deviation from upstream's default, and the direction of the deviation is the reason: an
+    # example that people copy should not phone home until somebody decides to. Flip it to true if
+    # you want the project to count you.
+    anonymous_usage: false
+domains:
+  domain1:
+    base_domain: "{{ edge_base_domain }}"
+server:
+  secret: "{{ edge_server_secret }}"
+  cors:
+    origins: ["https://{{ edge_dashboard_domain }}"]
+    methods: ["GET", "POST", "PUT", "DELETE", "PATCH"]
+    allowed_headers: ["X-CSRF-Token", "Content-Type"]
+    credentials: false
+{% if edge_traefik_config_token | length > 0 %}
+# Pangolin 1.27: the endpoint Traefik polls is protected by this token. The matching bearer header
+# is written into traefik_config.yml from the same variable - one decision, rendered twice.
+traefik:
+  config_token: "{{ edge_traefik_config_token }}"
+{% endif %}
+flags:
+  require_email_verification: false
+  disable_signup_without_invite: true
+  disable_user_create_org: false
+  allow_raw_resources: true

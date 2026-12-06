@@ -1,0 +1,39 @@
+# Managed by the fail2ban role. Do not edit: the next run overwrites this file.
+#
+# A drop-in in jail.d, read after the distribution's jail.conf and defaults-debian.conf. The same
+# argument the base role makes about sshd: a package update replaces the file it ships and leaves
+# this one alone.
+[DEFAULT]
+# polling: follow the file, do not depend on a service manager's log bus. See defaults/main.yml for
+# when to set this to systemd instead.
+backend = {{ fail2ban_backend }}
+# What a ban does. On a real host this is iptables-multiport; the CI instance overrides it to
+# dummy and the README says plainly that banning is therefore not what CI proves.
+banaction = {{ fail2ban_banaction }}
+bantime = {{ fail2ban_default_bantime }}
+findtime = {{ fail2ban_default_findtime }}
+maxretry = {{ fail2ban_default_maxretry }}
+# Never ban the loopback, or the session doing the banning is the first casualty.
+ignoreip = {{ fail2ban_ignore_ips | join(' ') }}
+
+# No destemail, and no mailing action. A ban notification needs a mail transport this repository
+# does not configure, and a half-configured notifier is a notifier that silently sends nothing.
+
+[sshd]
+enabled = {{ 'true' if fail2ban_sshd_enabled | bool else 'false' }}
+# The port the base role made sshd listen on. A jail watching 22 while sshd is on 2222 is a jail
+# that will never fill.
+port = {{ fail2ban_sshd_port }}
+filter = sshd
+logpath = {{ fail2ban_sshd_logpath_effective }}
+maxretry = {{ fail2ban_sshd_maxretry }}
+bantime = {{ fail2ban_sshd_bantime }}
+
+[traefik]
+enabled = {{ 'true' if fail2ban_traefik_enabled | bool else 'false' }}
+port = {{ fail2ban_traefik_port_http }},{{ fail2ban_traefik_port_https }}
+filter = traefik-auth
+logpath = {{ fail2ban_traefik_logpath }}
+maxretry = {{ fail2ban_traefik_maxretry }}
+findtime = {{ fail2ban_traefik_findtime }}
+bantime = {{ fail2ban_traefik_bantime }}

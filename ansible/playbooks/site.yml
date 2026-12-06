@@ -1,6 +1,7 @@
 ---
-# One playbook, two roles, in the order that matters: the account and the SSH configuration first,
-# because everything after them assumes there is still a way in.
+# One playbook, four roles, in the order that matters: the account and the SSH configuration first,
+# because everything after them assumes there is still a way in. Edge before fail2ban for a different
+# reason - the jail reads the file the stack writes, so the writer has to have said where it puts it.
 - name: Prepare a host to run containers
   hosts: all
   become: true
@@ -11,3 +12,7 @@
       tags: [base]
     - role: docker
       tags: [docker]
+    - role: edge
+      tags: [edge]
+    - role: fail2ban
+      tags: [fail2ban]

@@ -1,0 +1,70 @@
+---
+# Fail2ban runs on what the other roles leave behind: it reads a log another role's service writes.
+# That is why its two jails reach into other roles' variables rather than holding copies - a path
+# held twice is a path that drifts, and the drift is invisible until the day the jail stops seeing
+# anything.
+
+# --- the package and the service --------------------------------------------
+
+fail2ban_package: fail2ban
+fail2ban_service_enabled: true
+
+# A container is not a host. On one, the service is started and the jails are asserted live; in the
+# test instance the flag stays true because starting fail2ban there is exactly what the test is for.
+fail2ban_manage_service: true
+
+# --- the defaults every jail inherits ---------------------------------------
+
+# `polling` because the instance this role is tested on has no journal to follow, and a jail whose
+# backend depends on a service manager is a jail that behaves differently in CI and in production.
+# On a host where sshd logs to the journal rather than to a file, set this to `systemd` and give the
+# sshd jail no logpath to read.
+fail2ban_backend: polling
+
+# What a ban actually does. `iptables-multiport` is what a real host wants; the CI instance sets
+# `dummy`, which starts the jail and counts matches but drops nothing, because a nested container
+# with no reliable netfilter is not a place to prove that a packet went nowhere. Naming that in a
+# variable is the honest version of a skipped test: the jail is live, the ban is not claimed.
+fail2ban_banaction: iptables-multiport
+
+fail2ban_default_bantime: 1h
+fail2ban_default_findtime: 10m
+fail2ban_default_maxretry: 5
+
+# Never ban the session you are sitting in, or the connector that reaches the host.
+fail2ban_ignore_ips:
+  - 127.0.0.1/8
+  - "::1"
+
+# Where the drop-in goes. A file in jail.d is read after jail.conf, so it survives a package upgrade
+# the way the sshd drop-in does: the same argument, the same reason.
+fail2ban_jail_file: /etc/fail2ban/jail.d/90-homelab.conf
+fail2ban_filter_file: /etc/fail2ban/filter.d/traefik-auth.conf
+
+# --- the sshd jail ---------------------------------------------------------
+
+fail2ban_sshd_enabled: true
+# The port the base role actually made sshd listen on, not the number 22. Two sources of truth here
+# means the jail watches a door nobody knocks on.
+fail2ban_sshd_port: "{{ base_ssh_port | default(22) }}"
+# Which file records a failed login is a property of the distribution, not of this role, so an empty
+# value means "ask the facts"; see tasks/main.yml. Set it explicitly to override that.
+fail2ban_sshd_logpath: ""
+fail2ban_sshd_maxretry: 4
+fail2ban_sshd_bantime: 30m
+
+# --- the traefik jail ------------------------------------------------------
+
+# A 401 is not an attack, and a ban on a wrong password is how an office VPN gets blocked from the
+# dashboard. The threshold is therefore permissive by design: this jail exists for credential
+# stuffing and scanner traffic, and the number to argue with is the one below.
+fail2ban_traefik_maxretry: 15
+fail2ban_traefik_bantime: 20m
+fail2ban_traefik_findtime: 10m
+
+# Enabled only when something is actually writing the file it reads. A jail pointed at a log that is
+# never written looks identical, in `fail2ban-client status`, to a jail that is protecting you.
+fail2ban_traefik_enabled: "{{ edge_traefik_access_log_enabled | default(true) | bool }}"
+fail2ban_traefik_logpath: "{{ edge_traefik_access_log_host_path | default('/opt/pangolin/traefik/logs/access.log') }}"
+fail2ban_traefik_port_http: "{{ edge_http_port | default(80) }}"
+fail2ban_traefik_port_https: "{{ edge_https_port | default(443) }}"

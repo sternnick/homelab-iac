@@ -1,0 +1,124 @@
+---
+# The refusal comes first, before any directory is created, because on a real host this is the task
+# that decides whether a secret that is public knowledge ends up guarding a live control plane.
+- name: Refuse to start a stack whose server secret is still the published placeholder
+  ansible.builtin.fail:
+    msg: >-
+      edge_server_secret is the placeholder this role ships with. Starting the stack with it would
+      bring up a Pangolin server whose signing secret is readable by anyone who has read this
+      repository. Supply edge_server_secret from outside the repository (an ansible-vault file or an
+      uncommitted extra-vars file, exactly like base_admin_ssh_keys), or set edge_manage_services
+      to false on an instance that is only meant to render the stack.
+  when:
+    - edge_manage_services | bool
+    - edge_server_secret == edge_server_secret_placeholder
+
+- name: Ensure the project directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - path: "{{ edge_project_dir }}"
+      mode: "0750"
+    - path: "{{ edge_project_dir }}/config"
+      mode: "0750"
+    # Created by the container at first start; the directory has to exist beforehand, or Docker
+    # makes it with the daemon's umask and the service cannot write into its own data.
+    - path: "{{ edge_project_dir }}/config/db"
+      mode: "0750"
+    - path: "{{ edge_project_dir }}/config/letsencrypt"
+      mode: "0750"
+    - path: "{{ edge_project_dir }}/config/traefik"
+      mode: "0750"
+    - path: "{{ edge_traefik_log_dir }}"
+      mode: "0750"
+
+- name: Render the compose file
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: "{{ edge_compose_path }}"
+    owner: root
+    group: root
+    mode: "0640"
+
+- name: Render the application configuration
+  ansible.builtin.template:
+    src: config.yml.j2
+    dest: "{{ edge_project_dir }}/config/config.yml"
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Render the Traefik static configuration
+  ansible.builtin.template:
+    src: traefik_config.yml.j2
+    dest: "{{ edge_project_dir }}/config/traefik/traefik_config.yml"
+    owner: root
+    group: root
+    mode: "0640"
+
+- name: Render the Traefik dynamic configuration
+  ansible.builtin.template:
+    src: dynamic_config.yml.j2
+    dest: "{{ edge_project_dir }}/config/traefik/dynamic_config.yml"
+    owner: root
+    group: root
+    mode: "0640"
+
+# Validated by the same parser that will act on it. It reads the file that is now on disk, not a
+# temporary copy of what is about to be, so what CI proves and what a host runs are the same bytes.
+# `config` needs no daemon and pulls nothing: it parses, interpolates and normalises.
+#
+# The test instance sets edge_validate_compose to false because it has no container runtime at all,
+# and the ansible job then validates this exact file in its own step, outside the container.
+- name: Validate the rendered compose file
+  ansible.builtin.command:
+    cmd:
+      - docker
+      - compose
+      - --file
+      - "{{ edge_compose_path }}"
+      - config
+      - --quiet
+    chdir: "{{ edge_project_dir }}"
+  register: edge_compose_config
+  changed_when: false
+  when: edge_validate_compose | bool
+
+# Pulling is not a change: it moves bytes into a local store. The deployment is the `up` after it,
+# and reporting a pull as changed would make an honest re-converge look non-idempotent.
+- name: Pull the pinned images
+  ansible.builtin.command:
+    cmd:
+      - docker
+      - compose
+      - --file
+      - "{{ edge_compose_path }}"
+      - pull
+      - --quiet
+    chdir: "{{ edge_project_dir }}"
+  register: edge_compose_pull
+  changed_when: false
+  when: edge_manage_services | bool
+
+# `--remove-orphans` belongs here: a service dropped from the compose file keeps running otherwise,
+# and a container that no file describes is state nobody owns.
+- name: Start the edge stack
+  ansible.builtin.command:
+    cmd:
+      - docker
+      - compose
+      - --file
+      - "{{ edge_compose_path }}"
+      - up
+      - --detach
+      - --remove-orphans
+    chdir: "{{ edge_project_dir }}"
+  register: edge_compose_up
+  changed_when: >-
+    'Created' in edge_compose_up.stderr or 'Started' in edge_compose_up.stderr
+    or 'Created' in edge_compose_up.stdout or 'Started' in edge_compose_up.stdout
+  when: edge_manage_services | bool

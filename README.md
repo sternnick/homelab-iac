@@ -16,7 +16,7 @@ truth about what exists today; a later block's row stays `not yet` until its own
 | 1 | MIT licence, this README, the identity gate and its self-test, gitleaks, CI | in this PR |
 | 2 | `terraform/modules/proxmox_vm`, an example, `tofu fmt`/`validate`, `tflint`, mock tests | in this PR |
 | 3 | Ansible `base` and `docker` roles, a disposable-instance test that proves idempotence | in this PR |
-| 4 | Ansible `edge` and `fail2ban` roles, rendered-compose validation | not yet |
+| 4 | Ansible `edge` and `fail2ban` roles, rendered-compose validation | in this PR |
 | 5 | Evidence table, scope statement, verify runbook | not yet |
 | 6 | One dated manual run on a disposable guest, and the portfolio link | not yet |
 
@@ -114,11 +114,75 @@ Two lock files are committed, one per directory `tofu init` runs in - the module
 a root) and the example. A version range without a lock file is a promise the next `init` can
 silently break.
 
+## Ansible: four roles, one disposable instance
+
+`ansible/playbooks/site.yml` turns a fresh Ubuntu 24.04 host into a hardened Docker host running an
+edge stack. The order is a claim, not a preference: accounts and SSH first, because everything after
+them assumes there is still a way in; the container runtime before the stack that needs it; and the
+stack before fail2ban, because the jail reads a file the stack writes.
+
+The harness is `ansible/tests/run.sh`: it builds a disposable Ubuntu pinned by digest, starts it with
+systemd as PID 1, converges the playbook, **converges it again and requires `changed=0`**, runs two
+negative tests, and then reads the machine. No molecule: its generated docker scenario is a
+placeholder skeleton (`assert: that: true`), and a skeleton iterated through CI hides more than it
+shows. Sixty readable lines whose every step is visible is the alternative that was taken.
+
+| Role | What it does | What CI proves | What CI does not prove |
+|---|---|---|---|
+| `base` | an admin account, an sshd drop-in, ufw, unattended-upgrades, a journald cap | that the config is *in force*: `sshd -T` agrees with the drop-in, `ufw status verbose` is active and shows the permitted source, `visudo -cf` passes, and the second run changes nothing | that anybody could still log in after the firewall went up; that is what the empty-source guard is for |
+| `docker` | the CE repository by signed key digest, `daemon.json`, the daemon enabled | that the repo file exists and `daemon.json` parses with the log caps, `live-restore` and `no-new-privileges` set | that a daemon started: the instance sets `docker_manage_service: false`, because nested dockerd needs a cgroup tree and a backing filesystem a container does not reliably have |
+| `edge` | renders upstream's Pangolin + Gerbil + Traefik compose layout with every image pinned by digest | that the bytes are right: the render parses as YAML, three services, every ref carries `@sha256:` and no tag, the modes are 0640 and 0600, and the runner's own `docker compose config --quiet` accepts the file the role installed | **that any of it runs.** No image is pulled, no container starts, no certificate is issued, nothing listens. `edge_manage_services: false` in CI |
+| `fail2ban` | two jails: sshd, and Traefik's access log | that the server is running and *lists* both jails, that each jail answers `fail2ban-client status <name>`, and that `fail2ban-client -t` parses the whole configuration | **that a ban happens.** CI sets `fail2ban_banaction: dummy`, because a nested container has no dependable netfilter; a real host uses `iptables-multiport` |
+
+Two things in `edge` are decisions rather than defaults, and both are tested:
+
+- **The digest, not the tag.** `docs.pangolin.net`'s own example says `:latest`. A tag is a name
+  somebody else can move, so `up` on Tuesday would not be Monday's deployment, and the rollback that
+  worked yesterday pulls something different today. The refs here carry no registry host either,
+  which is both where upstream publishes these images and what this repository's identity gate
+  allows; the version each digest belongs to is written in the comment above it. Current pins, read
+  from the registry on 2026-12-06: `fosrl/pangolin` 1.27.2, `fosrl/gerbil` 1.6.0, `traefik` v3.7.20
+  - the Traefik release that closed the December 2026 CVEs, and the Pangolin the live edge runs. The
+  tag list has to be read with a semantic-version comparison: sorted as strings, `1.9.4` comes after
+  `1.27.2`, which is exactly how this file first pinned a year-old build.
+- **A placeholder secret cannot bring a host up.** The role ships `edge_server_secret` as the same
+  string the published guide tells you to replace. `edge_manage_services: true` with that value still
+  in place is a refusal, on the first task, before a directory is created - and
+  `ansible/tests/guard-edge.yml` forces the refusal to happen and asserts *why* it happened. The
+  other negative test, `ansible/tests/guard.yml`, does the same for the firewall's empty-source lockout.
+
+The render tracks Pangolin 1.27's installer layout, read from the `1.27.2` tag rather than from the
+manual-install page (which still shows the older file). The 1.27 additions that are reflected, and
+the ones that are not, are named rather than left to be discovered:
+
+| 1.27 change | Here |
+|---|---|
+| optional `traefik.config_token`, mirrored as a bearer header on the Traefik HTTP provider | supported via `edge_traefik_config_token`, empty by default. Both files render from the one value, and `verify.yml` asserts the pair agrees - a token without its header is a Traefik that polls a 401 for ever |
+| `deploy.resources.limits.memory: 2g` on the control plane | reflected, as `edge_pangolin_memory_limit` and `edge_pangolin_memory_reservation` |
+| Traefik log rotation caps (`maxSize`, `maxBackups`, `maxAge`, `compress`) | reflected; they matter to the jail, which reopens a rotated file because its backend is `polling` |
+| HTTP/3 (`443/udp` plus `entryPoints.websecure.http3`) | **not enabled**, and listed under "What this is not" |
+| `caServer` named explicitly in the ACME resolver | **deliberately omitted**: Traefik uses the production authority anyway, and this file need not name a live endpoint |
+
+```sh
+cd ansible && yamllint -c .yamllint . && ansible-lint playbooks roles tests
+bash ansible/tests/run.sh                                   # needs Docker on the machine running it
+docker compose -f ansible/tests/.rendered/docker-compose.yml config --quiet   # what the job's last step runs
+```
+
+The lint runs from inside `ansible/`, because `roles_path = roles` in `ansible.cfg` resolves against
+the working directory - the same way the harness invokes the playbook.
+
 ## What this is not
+
 - Not a production system, and not a claim to have operated one.
 - No `apply` against a live estate, and no Terraform state or remote backend in this repository.
 - No DNS, no certificate issuance, no provisioned public host: the edge stack is rendered and
   validated, not deployed by CI.
+- No blocked attacker, as of this block. The jails run and are listed by a live `fail2ban-client`,
+  and the action they would take is `dummy` on a CI container. Block *that* is proven; block *the
+  ban* is not, and `docs/VERIFY.md` (block 5) is where a dated run on a real guest would say so.
+- No HTTP/3 and no QUIC path: the 1.27 installer publishes `443/udp` and enables `http3`; this render
+  does not, and says so here rather than leaving a missing port to be discovered.
 - Nothing here is a runbook for somebody else's infrastructure. Every value is a placeholder on
   purpose, and the gate is what keeps it that way.
 

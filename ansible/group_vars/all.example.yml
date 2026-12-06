@@ -18,3 +18,38 @@ base_admin_sources:
 base_manage_firewall: true
 base_unattended_upgrades_enabled: true
 base_journald_system_max_use: "200M"
+
+# --- edge -----------------------------------------------------------------
+# The stack is rendered from roles/edge/defaults/main.yml; the names worth changing in inventory are
+# here, and every one of them is a placeholder. Read the role's defaults for what each does.
+#
+# The secret is the one value that must not stay like this. Generate it outside the repository
+# (`openssl rand -hex 32`), put it in a vault file or an uncommitted extra-vars file, and set
+# edge_server_secret there - never in this file. The role refuses to start the stack while the
+# published placeholder is in place, and ansible/tests/guard-edge.yml is the test that proves the
+# refusal is real rather than aspirational.
+edge_server_secret: replace-with-a-long-random-secret
+
+# Optional, and empty means no token: Pangolin 1.27 can protect the endpoint Traefik polls its routing
+# table from. When set, it goes into BOTH config.yml and traefik_config.yml from this one value, and
+# verify.yml asserts they agree. A secret: keep it out of this file, same as the one above.
+# edge_traefik_config_token: <generate one, do not paste it here>
+
+# The two hostnames every router and CORS entry is built from. Replace both, or the stack serves a
+# domain nobody owns.
+edge_dashboard_domain: pangolin.example.com
+edge_base_domain: example.com
+
+# Let's Encrypt wants an address it can write to, and a placeholder mailbox asks nothing of you.
+edge_acme_email: someone@example.com
+
+# --- fail2ban -------------------------------------------------------------
+# Two jails: sshd, and the Traefik access log. Both are asserted live inside the role with
+# `fail2ban-client status`, so disabling one is a decision recorded in inventory rather than a
+# silence in a log.
+fail2ban_sshd_enabled: true
+fail2ban_traefik_maxretry: 15
+
+# What a ban does. Leave it alone unless something else owns the packet filter on this host: on a
+# machine where nftables rules are managed elsewhere, `nftables` or `dummy` are the honest answers.
+# fail2ban_banaction: iptables-multiport

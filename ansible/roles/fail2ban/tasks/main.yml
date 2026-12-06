@@ -1,0 +1,136 @@
+---
+- name: Install fail2ban
+  ansible.builtin.apt:
+    name: "{{ fail2ban_package }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+# The jails read files. Which file holds a failed SSH login depends on the distribution's syslog
+# arrangement, so it is asked of the gathered facts rather than assumed - and a value set explicitly
+# in inventory still wins, because a set_fact that overwrites an operator's override is a bug that
+# reads like a feature.
+- name: Name the file that records an authentication failure
+  ansible.builtin.set_fact:
+    fail2ban_sshd_logpath_effective: >-
+      {{ fail2ban_sshd_logpath
+         if fail2ban_sshd_logpath | length > 0
+         else ('/var/log/secure' if ansible_facts.os_family == 'RedHat' else '/var/log/auth.log') }}
+
+# `force: false` is the safety in this task. The point is to give a polling jail a path that exists
+# - with no file at all, whether the jail starts is a version detail - and not, under any
+# circumstance, to truncate a log that already has entries in it. An empty file is created; a real
+# one is left alone.
+- name: Ensure the jails have a file to read
+  ansible.builtin.copy:
+    content: ""
+    dest: "{{ item }}"
+    owner: root
+    group: adm
+    mode: "0640"
+    force: false
+  loop: >-
+    {{ [fail2ban_sshd_logpath_effective, fail2ban_traefik_logpath]
+       if fail2ban_traefik_enabled | bool
+       else [fail2ban_sshd_logpath_effective] }}
+
+# A drop-in rather than an edit to jail.conf, for the reason the base role gives for its sshd
+# drop-in: a package update replaces the file it ships and leaves this one alone.
+- name: Render the jail drop-in
+  ansible.builtin.template:
+    src: jail.conf.j2
+    dest: "{{ fail2ban_jail_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart fail2ban
+
+- name: Render the Traefik access-log filter
+  ansible.builtin.template:
+    src: traefik-auth.conf.j2
+    dest: "{{ fail2ban_filter_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart fail2ban
+  when: fail2ban_traefik_enabled | bool
+
+# Parsed by the same binary that will read it, without needing a server: `-t` loads jail.conf, the
+# drop-ins and every referenced filter and reports. It is the fail2ban equivalent of
+# `validate: sshd -t -f %s` in the base role, and it earns its place the same way - a jail that
+# cannot be parsed is a jail that is not running, and the difference is invisible in a file listing.
+# The stdout check is there because a parser that exits 0 while printing "Detected errors" has told
+# you nothing.
+- name: Parse the configuration the way the server will
+  ansible.builtin.command:
+    cmd: fail2ban-client -t
+  register: fail2ban_test
+  changed_when: false
+  failed_when:
+    - fail2ban_test.rc != 0 or 'Detected errors' in fail2ban_test.stdout
+
+- name: Enable and start fail2ban
+  ansible.builtin.service:
+    name: fail2ban
+    state: started
+    enabled: "{{ fail2ban_service_enabled | bool }}"
+  when: fail2ban_manage_service | bool
+
+# A flush runs every pending handler, not only this role's, so on a first converge it moves sshd's
+# restart a few tasks earlier - which costs nothing and buys the assertion below its honesty. Without
+# it, adding a jail to a host that already runs fail2ban would report the jail list from *before* the
+# change, and the assert would be reading the past while claiming to read the present.
+- name: Flush the handlers before asserting
+  ansible.builtin.meta: flush_handlers
+
+# Everything below is the part a file on disk cannot fake: ask the running server what it is
+# actually doing. A rendered jail that never started is indistinguishable from protection.
+- name: Collect the jails this role was asked to run
+  ansible.builtin.set_fact:
+    fail2ban_enabled_jails: >-
+      {{ ['sshd' if fail2ban_sshd_enabled | bool else None,
+          'traefik' if fail2ban_traefik_enabled | bool else None] | select | list }}
+
+- name: Ask the server for its jail list
+  ansible.builtin.command:
+    cmd: fail2ban-client status
+  register: fail2ban_status
+  changed_when: false
+  when: fail2ban_manage_service | bool
+
+- name: Read the jail list out of that answer
+  ansible.builtin.set_fact:
+    fail2ban_running_jails: >-
+      {{ (fail2ban_status.stdout_lines | select('search', 'Jail list') | list | first | default('')
+          | regex_replace('^.*Jail list:', '')).split(',') | map('trim') | select | list }}
+  when: fail2ban_manage_service | bool
+
+- name: Assert every enabled jail is one the server is running
+  ansible.builtin.assert:
+    that:
+      - fail2ban_enabled_jails | difference(fail2ban_running_jails) | length == 0
+    fail_msg: >-
+      asked for {{ fail2ban_enabled_jails | join(', ') }}, the server reports
+      {{ fail2ban_running_jails | join(', ') }}. A jail that is configured and not running is the
+      failure this assert exists for.
+    success_msg: "jails running: {{ fail2ban_running_jails | join(', ') }}"
+  when: fail2ban_manage_service | bool
+
+# Listing a jail and being able to talk to it are different claims. This asks each jail by name and
+# takes the return code as the evidence.
+- name: Read each enabled jail's own status
+  ansible.builtin.command:
+    cmd: fail2ban-client status {{ item }}
+  loop: "{{ fail2ban_enabled_jails }}"
+  register: fail2ban_jail_status
+  changed_when: false
+  failed_when: fail2ban_jail_status.rc != 0
+  when: fail2ban_manage_service | bool
+
+- name: Show what each jail says about itself
+  ansible.builtin.debug:
+    msg: "{{ item.cmd }} -> {{ (item.stdout_lines | default([''])) | first }}"
+  loop: "{{ fail2ban_jail_status.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: fail2ban_manage_service | bool

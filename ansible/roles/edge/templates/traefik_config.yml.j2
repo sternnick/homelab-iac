@@ -1,0 +1,91 @@
+# Managed by the edge role. Do not edit: the next run overwrites this file.
+#
+# Mode 0600 for a reason: server.secret below is the key the whole control plane signs with. Every
+# other file this role writes is 0640.
+#
+# The ACME certificate authority is deliberately not named. Upstream's example carries its directory
+# URL; Traefik uses the production authority when no caServer is set, so naming it would add a live
+# endpoint to a repository whose gate treats an endpoint as identity, and buy nothing.
+api:
+  # Upstream's default. Reachable only from inside the project network - Traefik shares Gerbil's
+  # namespace and no host port is published for 8080 - so it is a container-to-container dashboard,
+  # not a window. It is called out here because "insecure" in a published sample deserves a comment.
+  insecure: true
+  dashboard: true
+
+providers:
+  http:
+    endpoint: "http://pangolin:{{ edge_pangolin_api_port }}/api/v1/traefik-config"
+    pollInterval: "5s"
+{% if edge_traefik_config_token | length > 0 %}
+    # The other half of config.yml's traefik.config_token. Without this the poll gets a 401 the
+    # operator sees only as "routes never appear".
+    headers:
+      Authorization: "Bearer {{ edge_traefik_config_token }}"
+{% endif %}
+  file:
+    filename: "/etc/traefik/dynamic_config.yml"
+
+experimental:
+  plugins:
+    badger:
+      moduleName: "github.com/fosrl/badger"
+      version: "{{ edge_badger_plugin_version }}"
+
+log:
+  level: "{{ edge_traefik_log_level }}"
+  format: common
+  # The 1.27 installer's rotation caps. They matter to another role: an access log that grows
+  # without bound fills the disk the jail is watching, and the jail's polling backend reopens a
+  # rotated file (that is what polling buys over inotify here).
+  maxSize: 100
+  maxBackups: 3
+  maxAge: 3
+  compress: true
+
+# The file the fail2ban traefik jail watches. `common` is CLF, which is what that jail's filter is
+# written against; switching this to `json` means switching the filter too, and the assert in
+# roles/fail2ban will fail loudly rather than silently stop matching.
+#
+# Turning it off removes the block instead of emptying filePath: an empty filePath in Traefik means
+# "log to stdout", not "do not log", and a role that wrote it would be reporting the opposite of
+# what it asked for. The traefik jail keys its own enable flag off this variable for the same
+# reason - a jail watching a file that is never written is a jail that never bans.
+{% if edge_traefik_access_log_enabled | bool %}
+accessLog:
+  filePath: "/var/log/traefik/access.log"
+  format: common
+{% endif %}
+
+certificatesResolvers:
+  letsencrypt:
+    acme:
+      httpChallenge:
+        entryPoint: web
+      email: "{{ edge_acme_email }}"
+      storage: "/letsencrypt/acme.json"
+
+entryPoints:
+  web:
+    address: ":{{ edge_http_port }}"
+  websecure:
+    address: ":{{ edge_https_port }}"
+    transport:
+      respondingTimeouts:
+        readTimeout: "{{ edge_traefik_read_timeout }}"
+    http:
+      tls:
+        certResolver: "letsencrypt"
+      encodedCharacters:
+        allowEncodedSlash: true
+        allowEncodedQuestionMark: true
+
+serversTransport:
+  # Upstream's default for the connector path, and the one line in this file that a security review
+  # should stop on: Traefik will not verify the certificate of whatever it proxies to. Inside a
+  # private network, to services that terminate TLS themselves, that is the design; on a host that
+  # proxies to a URL Traefik chose by accident, it is not.
+  insecureSkipVerify: true
+
+ping:
+  entryPoint: "web"
