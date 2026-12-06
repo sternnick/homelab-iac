@@ -51,15 +51,18 @@ docker exec --workdir /work "${container}" /opt/ansible/bin/ansible-galaxy colle
 # file, and the role is supposed to install whatever the operator supplies.
 log "generate the operator key and the test variables"
 docker exec "${container}" bash -c 'ssh-keygen -q -t ed25519 -N "" -f /root/testkey'
-# The instance states its own limits: a container is not a host, nested dockerd cannot be relied on
-# here, and the role must not claim it started a daemon. The manual check runs it on a real guest.
-docker exec "${container}" bash -c 'printf "base_admin_ssh_keys:\n  - %s\nbase_admin_sources:\n  - 192.0.2.0/24\nbase_manage_firewall: true\ndocker_manage_service: false\n" "$(cat /root/testkey.pub)" > /work/group_vars/all.yml'
+# An explicit vars file, passed with -e, rather than group_vars: with an implicit inventory
+# (`-i localhost,`) the directory Ansible searches for group_vars is not the one you think it is,
+# and the first version of this harness silently converged with an empty allow list - which the
+# role's own guard then refused, in a log that looked like a role bug. Extra vars are explicit in
+# the command line and in the log, which is the property that matters here.
+docker exec "${container}" bash -c 'printf "base_admin_ssh_keys:\n  - %s\nbase_admin_sources:\n  - 192.0.2.0/24\nbase_manage_firewall: true\n# A container is not a host: nested dockerd cannot be relied on here, so the instance says so\n# rather than letting the role claim it started a daemon. The manual check runs it on a real guest.\ndocker_manage_service: false\n" "$(cat /root/testkey.pub)" > /work/tests/vars.test.yml'
 
 log "converge (run 1)"
-docker exec --workdir /work "${container}" /opt/ansible/bin/ansible-playbook -i localhost, -c local playbooks/site.yml --diff
+docker exec --workdir /work "${container}" /opt/ansible/bin/ansible-playbook -i localhost, -c local -e @tests/vars.test.yml playbooks/site.yml --diff
 
 log "converge (run 2) - every task must report ok, none changed"
-second="$(docker exec --workdir /work "${container}" /opt/ansible/bin/ansible-playbook -i localhost, -c local playbooks/site.yml)"
+second="$(docker exec --workdir /work "${container}" /opt/ansible/bin/ansible-playbook -i localhost, -c local -e @tests/vars.test.yml playbooks/site.yml)"
 printf '%s\n' "${second}" | tail -5
 if ! printf '%s\n' "${second}" | grep -Eq 'changed=0[^0-9].*failed=0'; then
     printf '%s\n' "${second}" >&2
