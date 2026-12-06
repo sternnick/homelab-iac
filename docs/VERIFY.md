@@ -122,6 +122,10 @@ tables above, and would be wrong to.
 - **That anyone could log in afterwards.** The base role's SSH hardening is asserted through
   `sshd -T`; an actual login against the hardened configuration is not attempted.
 - **That this is operable.** No monitoring, no backup, no upgrade path, no incident. It is a sample.
+- **That the README's status table is current.** It is edited by hand, in the PR that lands each
+  block, and no check reads it. Its rows name pull requests so a reader can resolve the question in
+  one command (`gh pr view N --json state,mergedAt`) instead of trusting prose - which is the whole
+  reason this file exists.
 
 ## The one dated manual run
 

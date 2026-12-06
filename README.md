@@ -8,16 +8,21 @@ re-run by a stranger: the gates, the commands, and the one dated manual run are 
 
 ## Status
 
-Built in day-blocks, one pull request each, each reviewed before the next begins. This table is the
-truth about what exists today; a later block's row stays `not yet` until its own PR lands.
+Built in day-blocks, one pull request each, each reviewed before the next begins. The State column
+names the pull request that landed a block, so it can never read `in this PR` from `main` - a column
+whose answer stays "in this PR" forever would make this the one table in the repository that
+describes a pull request instead of the code, and on `main` it did exactly that for four blocks.
+Rows stay `not yet` until their own PR lands. The row for a block that has just merged is rewritten
+to `merged in #N` by the *next* block's PR - the first commit in which that statement can be true -
+which is why one row below the newest is always the odd one out.
 
 | Block | What lands | State |
 |---|---|---|
-| 1 | MIT licence, this README, the identity gate and its self-test, gitleaks, CI | in this PR |
-| 2 | `terraform/modules/proxmox_vm`, an example, `tofu fmt`/`validate`, `tflint`, mock tests | in this PR |
-| 3 | Ansible `base` and `docker` roles, a disposable-instance test that proves idempotence | in this PR |
-| 4 | Ansible `edge` and `fail2ban` roles, rendered-compose validation | in this PR |
-| 5 | Evidence table, scope statement, verify runbook | in this PR |
+| 1 | MIT licence, this README, the identity gate and its self-test, gitleaks, CI | merged in #1 |
+| 2 | `terraform/modules/proxmox_vm`, an example, `tofu fmt`/`validate`, `tflint`, mock tests | merged in #2 |
+| 3 | Ansible `base` and `docker` roles, a disposable-instance test that proves idempotence | merged in #3 |
+| 4 | Ansible `edge` and `fail2ban` roles, rendered-compose validation | merged in #4 |
+| 5 | Evidence table, scope statement, verify runbook | #5, this PR |
 | 6 | One dated manual run on a disposable guest, and the portfolio link | not yet |
 
 ## Why the gate comes before the code
