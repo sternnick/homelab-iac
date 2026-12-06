@@ -4,7 +4,8 @@ Terraform provisions one Proxmox guest. Ansible turns a fresh Ubuntu server into
 host running an edge stack. A lab sample, not a production system.
 
 The point of publishing it is not the code, which is short. It is that every claim here can be
-re-run by a stranger: the gates, the commands, and the one dated manual run are all in the tree.
+re-run by a stranger: the gates and the commands are in the tree, and the claims that would need a
+live host are named as out of scope rather than left for a reader to assume.
 
 ## Status
 
@@ -23,7 +24,7 @@ which is why one row below the newest is always the odd one out.
 | 3 | Ansible `base` and `docker` roles, a disposable-instance test that proves idempotence | merged in #3 |
 | 4 | Ansible `edge` and `fail2ban` roles, rendered-compose validation | merged in #4 |
 | 5 | Evidence table, scope statement, verify runbook | merged in #5 |
-| 6 | One dated manual run on a disposable guest, and the portfolio link | part 1 merged in #6; the dated manual run has not been performed |
+| 6 | One dated manual run on a disposable guest, and the portfolio link | portfolio link merged in portfolio_private#218; live run out of scope by decision (sample is CI-proven only) |
 
 ## Why the gate comes before the code
 
@@ -182,7 +183,7 @@ the working directory - the same way the harness invokes the playbook.
 Every claim in this README has a row in [`docs/VERIFY.md`](docs/VERIFY.md): the check that
 establishes it, the job and stage it runs in, and the command that reproduces it. The same file
 carries the scope statement - the list of things a reader might reasonably assume and would be
-wrong to - and the table block 6 fills in from one dated manual run on a disposable guest.
+wrong to - and the line that states, rather than defers, that no live run is part of this sample.
 
 Two properties of that table are worth knowing before trusting it. It is maintained by hand, not
 generated, so a claim whose stage disappears is a row somebody has to fix; and it names stages that
@@ -197,7 +198,8 @@ exist rather than describing intent, which is why the `ansible` rows cite harnes
   validated, not deployed by CI.
 - No blocked attacker, as of this block. The jails run and are listed by a live `fail2ban-client`,
   and the action they would take is `dummy` on a CI container. Block *that* is proven; block *the
-  ban* is not, and the empty row for it in `docs/VERIFY.md` is where a dated run would fill it in.
+  ban* is not, and `docs/VERIFY.md` says a live run is out of scope by decision rather than leaving
+  an empty row for one that will not be filled.
 - No HTTP/3 and no QUIC path: the 1.27 installer publishes `443/udp` and enables `http3`; this render
   does not, and says so here rather than leaving a missing port to be discovered.
 - Nothing here is a runbook for somebody else's infrastructure. Every value is a placeholder on
