@@ -8,6 +8,18 @@
     mode: "0755"
   when: docker_manage_repository | bool
 
+# deb822_repository is a python3-debian client, and python3-debian is not in a minimal Ubuntu
+# server's package set. Installing it here, rather than baking it into the test image, is the
+# difference between a role that works on a fresh host and one that works on a host somebody else
+# already prepared.
+- name: Ensure the repository metadata library
+  ansible.builtin.apt:
+    name: python3-debian
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  when: docker_manage_repository | bool
+
 # The key is fetched as an ASCII-armoured file and referenced with `signed-by`, rather than being
 # added to the global apt keyring: a key that signs one repository must not be able to sign another.
 - name: Fetch the repository signing key
