@@ -12,3 +12,14 @@ description = """The deny list is not a scanned file. It names the domains and h
 in this repository, it is never committed (it arrives from a CI secret or a gitignored local file), and
 scanning it would only echo the thing it protects."""
 paths = ['''config/literals\.local\.txt''']
+
+# A pinned GPG key DIGEST is not a credential. gitleaks' generic-api-key rule keys on the word "key"
+# beside a 64-character hex value; this value is a sha256 of Docker's public signing key, published
+# at download.docker.com, and it is exactly what makes the fetch trustworthy. The allowance is
+# narrow on purpose: one file AND a line that names this variable, not the file.
+[[allowlists]]
+description = """The Docker signing-key digest in the docker role's defaults."""
+condition = "AND"
+regexTarget = "line"
+paths = ['''ansible/roles/docker/defaults/main\.yml''']
+regexes = ['''(?i)docker_apt_key_sha256''']

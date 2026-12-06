@@ -6,6 +6,17 @@
     update_cache: true
     cache_valid_time: 3600
 
+# `sshd -t` refuses to run without this directory, and on a fresh container it does not exist until
+# the service starts - which is after the validation that is supposed to protect the start. Creating
+# it is what sshd.service's RuntimeDirectory= does on a real host, done early enough to be useful.
+- name: Ensure the privilege separation directory exists
+  ansible.builtin.file:
+    path: /run/sshd
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
 # A drop-in, not an edit: a package update may replace sshd_config, and a drop-in survives it. The
 # `validate` argument is the difference between a config change and a lockout - sshd refuses to
 # restart on a file it cannot parse, and the handler runs only after this task passes.
