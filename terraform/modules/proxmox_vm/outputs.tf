@@ -5,6 +5,12 @@ output "vms" {
       vm_id          = vm.vm_id
       name           = vm.name
       ipv4_addresses = vm.ipv4_addresses
+      # Two more keys, added for one reason: a constraint that is set on the way in and never read
+      # back is a constraint nobody can show held afterwards. `on_boot` and `tags` are what an
+      # operator writes down as "this guest is disposable", and a runbook should not have to trust
+      # the tfvars file for it when the state already knows.
+      on_boot = vm.on_boot
+      tags    = vm.tags
     }
   }
 }

@@ -20,3 +20,8 @@ instances = {
     tags         = ["edge"]
   }
 }
+
+# Leave this alone for anything that matters. It exists for the other case: a guest that is there to
+# be measured, on a node other people use, should not be able to come back on its own after a host
+# reboot. A disposable guest that reappears is a disposable guest somebody starts relying on.
+# on_boot = false

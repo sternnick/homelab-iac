@@ -51,6 +51,18 @@ variable "ssh_public_keys" {
   default     = []
 }
 
+variable "on_boot" {
+  description = <<-EOT
+    Start the guests when the hypervisor starts. True is the module's default and the right answer
+    for anything a person depends on.
+    Set it false for a guest that exists to be measured: a box that reappears after a host reboot
+    invites somebody to start using it, and a disposable guest on a shared node should not be able
+    to outlive the decision that made it.
+    EOT
+  type        = bool
+  default     = true
+}
+
 variable "instances" {
   description = "The guests to create. The default is one documentation-range address so the example plans without editing anything."
   type = map(object({

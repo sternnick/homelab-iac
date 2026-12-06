@@ -37,3 +37,30 @@ run "the_example_exposes_what_a_consumer_needs" {
     error_message = "The output must name the guest as the input key named it."
   }
 }
+
+# The pass-through itself, asserted rather than assumed. A variable the root accepts and the module
+# never receives is the commonest way "configurable" means "ignored", and nothing else in this file
+# would notice: the plan succeeds either way, and the guest boots with the host all the same.
+# Read back through the output, because that is the only surface a parent may see - and the reason
+# the output carries on_boot at all.
+run "on_boot_reaches_the_guest" {
+  command = plan
+
+  variables {
+    on_boot = false
+  }
+
+  assert {
+    condition     = module.vm.vms["edge-01"].on_boot == false
+    error_message = "The example took an on_boot and did not pass it to the module."
+  }
+}
+
+run "the_default_still_boots" {
+  command = plan
+
+  assert {
+    condition     = module.vm.vms["edge-01"].on_boot == true
+    error_message = "Adding the variable must not change what an untouched example does."
+  }
+}
