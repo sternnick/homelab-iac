@@ -1,0 +1,91 @@
+# Managed by the edge role. Do not edit: the next run overwrites this file.
+#
+# The file layout and the service graph are upstream's (docs.pangolin.net, self-host / manual /
+# Docker Compose), with three deliberate differences, each of them a change rather than an accident:
+#
+#   1. every image is pinned by content digest, so this file describes one deployment and not a
+#      window of them;
+#   2. no image ref names a registry host. These three images live on the default registry Docker
+#      resolves for an unqualified name, which is where upstream publishes them, so the short form
+#      is both correct and free of hostnames - and this repository's identity gate treats a
+#      hostname as identity.
+#   3. every value is interpolated by Jinja at render time. Nothing here is `${SHELL_VARIABLE}`,
+#      because `docker compose config` - the validation - would then be proving the shape of a
+#      file whose real content arrives from an environment nobody reviewed.
+#
+# `name:` is not decoration: it fixes the project name, so validating this file from any directory
+# (CI does, in its own step) describes the same project the host runs.
+name: pangolin
+
+services:
+  pangolin:
+    # {{ edge_pangolin_version }}
+    image: {{ edge_pangolin_ref }}
+    container_name: pangolin
+    restart: {{ edge_restart_policy }}
+    volumes:
+      - ./config:/app/config
+    # The connector containers wait on this healthcheck through depends_on, so a Pangolin that
+    # cannot answer its own API never gets a tunnel pointed at it.
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:{{ edge_pangolin_api_port }}/api/v1/"]
+      interval: "10s"
+      timeout: "10s"
+      retries: "15"
+
+  gerbil:
+    # {{ edge_gerbil_version }}
+    image: {{ edge_gerbil_ref }}
+    container_name: gerbil
+    restart: {{ edge_restart_policy }}
+    depends_on:
+      pangolin:
+        condition: service_healthy
+    # --generateAndSaveKeyTo: the connector's WireGuard key is created by the container, on first
+    # start, inside itself. Nothing here carries a key and nothing here can.
+    command:
+      - --reachableAt=http://gerbil:{{ edge_gerbil_private_port }}
+      - --generateAndSaveKeyTo={{ edge_gerbil_key_container_path }}
+      - --remoteConfig=http://pangolin:{{ edge_pangolin_api_port }}/api/v1/
+    volumes:
+      - ./config/:/var/config
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+    # Gerbil publishes the ports and Traefik shares its network namespace - upstream's topology,
+    # kept because changing it silently would make this sample diverge from the guide a reader
+    # follows. 443/udp stays commented out: it belongs to HTTP/3, which is off in the Traefik
+    # configuration, and publishing a port for a disabled feature is how a scanner finds a
+    # listener nobody meant to open.
+    ports:
+      - "{{ edge_gerbil_wireguard_port }}:{{ edge_gerbil_wireguard_port }}/udp"
+      - "{{ edge_gerbil_api_port }}:{{ edge_gerbil_api_port }}"
+      - "{{ edge_http_port }}:{{ edge_http_port }}"
+      - "{{ edge_https_port }}:{{ edge_https_port }}"
+      # - "{{ edge_https_port }}:{{ edge_https_port }}/udp"
+
+  traefik:
+    # {{ edge_traefik_version }}
+    image: {{ edge_traefik_ref }}
+    container_name: traefik
+    restart: {{ edge_restart_policy }}
+    network_mode: service:gerbil
+    depends_on:
+      pangolin:
+        condition: service_healthy
+    command:
+      - --configFile=/etc/traefik/traefik_config.yml
+    volumes:
+      - ./config/traefik:/etc/traefik:ro
+      - ./config/letsencrypt:/letsencrypt
+      # The one mount that matters to another role: this is where the access log is written, and the
+      # fail2ban traefik jail reads the host side of it. That host side is edge_traefik_log_dir, so
+      # the `./config/traefik/logs` here and the directory the role created are the same path seen
+      # two ways - and verify.yml compares them, because the day they stop agreeing the jail goes
+      # blind without a single task failing.
+      - ./config/traefik/logs:/var/log/traefik
+
+networks:
+  default:
+    driver: bridge
+    name: pangolin

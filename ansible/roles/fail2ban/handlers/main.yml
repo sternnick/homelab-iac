@@ -1,0 +1,9 @@
+---
+# Guarded for the same reason the docker role guards its own: the configuration changes on an
+# instance that declared it cannot run the service, and an unguarded restart there is an error that
+# has nothing to do with the change.
+- name: Restart fail2ban
+  ansible.builtin.service:
+    name: fail2ban
+    state: restarted
+  when: fail2ban_manage_service | bool

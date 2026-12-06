@@ -18,6 +18,11 @@ override.tf.json
 __pycache__/
 *.pyc
 
+# The compose render the harness copies out of the disposable instance so that the job's own
+# container parser can read the bytes the role installed. An artifact of a test run: regenerated on
+# every converge, and never a source.
+ansible/tests/.rendered/
+
 # The deny list. It names the things that must not be named, so it must not be published.
 # CI supplies the same list through a repository secret instead.
 config/literals.local.txt

@@ -1,0 +1,40 @@
+---
+# A negative test, in the same shape as tests/guard.yml, because the shape is what makes it worth
+# running: run the thing that is supposed to refuse and assert that it refused for the stated
+# reason. A guard nobody has watched fire is a comment in a task file.
+#
+# What is being guarded is not a typo, it is a secret. The role ships edge_server_secret as the same
+# placeholder the published guide tells you to replace, so a host that never overrode it would run a
+# control plane whose signing key is public knowledge - and every clone of this repository would
+# carry it. The refusal has to be loud, on the first task, before a container exists.
+#
+# edge_manage_services is supplied on the COMMAND LINE as extra vars. The harness converges with it
+# set to false, because this instance has no container runtime, and a `vars:` entry in this play
+# would lose to that silently. Extra vars outrank play vars: that is the lever, and it is the same
+# one guard.yml uses for the same reason.
+- name: The edge role refuses to start a stack on the published placeholder secret
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: true
+
+  tasks:
+    - name: Run the edge role as though this host were going to start the stack
+      block:
+        - name: Apply the edge role
+          ansible.builtin.include_role:
+            name: edge
+
+        - name: The guard did not fire
+          ansible.builtin.fail:
+            msg: >-
+              the placeholder secret was accepted: the stack would have started with a signing secret
+              that is printed in this repository
+
+      rescue:
+        - name: The failure is the placeholder-secret guard, not something else
+          ansible.builtin.assert:
+            that:
+              - ansible_failed_result.msg is search('placeholder')
+            fail_msg: >-
+              the role failed, but not with the placeholder guard: {{ ansible_failed_result.msg }}

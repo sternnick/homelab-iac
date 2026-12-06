@@ -1,0 +1,17 @@
+# Managed by the fail2ban role. Do not edit: the next run overwrites this file.
+#
+# Traefik's `common` access-log format is CLF with the request duration appended:
+#
+#   <ip> - - [DD/Mmm/YYYY:hh:mm:ss +0000] "GET /path HTTP/1.1" 401 0 "-" "Mozilla/5.0" 1234
+#
+# This matches an unauthorised *response*, which is the only event in a proxy log that says
+# "somebody tried and the identity layer said no". It deliberately does not match a 404: a scanner
+# probing paths is noise, not an authentication failure, and a jail that bans curiosity fills its
+# table with search engines.
+#
+# No datepattern is set. fail2ban recognises this timestamp among its built-in templates, and a
+# pattern written here would be one more thing that can disagree with the format the edge role
+# renders above it.
+[Definition]
+failregex = ^<HOST> - - \[[^\]]*\] "[A-Z]+ [^"]*" 401 \d+
+ignoreregex =

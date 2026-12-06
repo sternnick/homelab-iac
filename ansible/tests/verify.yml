@@ -94,3 +94,164 @@
       ansible.builtin.assert:
         that:
           - docker_verify_sources.stat.exists
+
+    # --- edge ---------------------------------------------------------------
+    # Same rule as every check in this file: read the state the system is in. The compose file is
+    # asserted as data, not as a file that exists - an unpinned ref parses perfectly.
+    - name: Read the rendered compose file
+      ansible.builtin.slurp:
+        src: /opt/pangolin/docker-compose.yml
+      register: edge_verify_compose_raw
+
+    - name: The compose file is the render, and every image is pinned by content
+      vars:
+        compose_doc: "{{ edge_verify_compose_raw.content | b64decode | from_yaml }}"
+        compose_images: "{{ compose_doc.services | dict2items | map(attribute='value.image') | list }}"
+      ansible.builtin.assert:
+        that:
+          - compose_doc.services | length == 3
+          - compose_doc.name == 'pangolin'
+          - compose_images | select('search', '@sha256:[0-9a-f]{64}') | list | length == 3
+          - compose_images | select('search', ':latest') | list | length == 0
+          - compose_images | select('search', ':[^/]+@') | list | length == 0
+        fail_msg: >-
+          the installed compose file is not digest-pinned as claimed, or it is not the three services
+          this role renders. A ref that carries a tag can be moved by somebody else after the day
+          this check passed.
+
+    - name: The compose file is not world-readable
+      ansible.builtin.stat:
+        path: /opt/pangolin/docker-compose.yml
+      register: edge_verify_compose
+
+    - name: The rendered files carry the modes the role says they do
+      ansible.builtin.assert:
+        that:
+          - edge_verify_compose.stat.exists
+          - edge_verify_compose.stat.mode == '0640'
+        fail_msg: "the compose file is missing or has a mode other than the 0640 the role installs"
+
+    - name: Read the application configuration
+      ansible.builtin.slurp:
+        src: /opt/pangolin/config/config.yml
+      register: edge_verify_config_raw
+
+    # The mode is the point of this one, not the content: config.yml carries server.secret, and a
+    # secret file left 0644 by a role that meant 0600 is a defect no functional test can see.
+    - name: The application configuration is readable only by root
+      ansible.builtin.stat:
+        path: /opt/pangolin/config/config.yml
+      register: edge_verify_config
+
+    - name: The secret file is 0600 and parses as the YAML the service will read
+      vars:
+        app_config: "{{ edge_verify_config_raw.content | b64decode | from_yaml }}"
+      ansible.builtin.assert:
+        that:
+          - edge_verify_config.stat.mode == '0600'
+          - app_config.server.secret is defined
+          - app_config.server.secret | length > 0
+          - app_config.gerbil.start_port | int == 51820
+        fail_msg: "config.yml is not the file the role claims: mode, secret or the connector's start port"
+
+    - name: Read the Traefik static configuration
+      ansible.builtin.slurp:
+        src: /opt/pangolin/config/traefik/traefik_config.yml
+      register: edge_verify_traefik_raw
+
+    # Two claims that are easy to lose and impossible to notice: that access logging is on at all,
+    # and that it lands where the fail2ban jail is looking. If the writer and the reader disagree,
+    # the jail is live, listed, and blind - so the agreement is asserted here, on the writer's side.
+    - name: Traefik writes an access log, at the container path the volume maps
+      vars:
+        traefik_config: "{{ edge_verify_traefik_raw.content | b64decode | from_yaml }}"
+      ansible.builtin.assert:
+        that:
+          - traefik_config.accessLog.filePath == '/var/log/traefik/access.log'
+          - traefik_config.accessLog.format == 'common'
+          - "'caServer' not in (traefik_config.certificatesResolvers.letsencrypt.acme | default({}))"
+        fail_msg: >-
+          the access log is not where the compose volume maps it, or the ACME authority is named in a
+          file that should not name one
+
+    - name: Read the jail drop-in
+      ansible.builtin.slurp:
+        src: /etc/fail2ban/jail.d/90-homelab.conf
+      register: f2b_verify_jail_raw
+
+    # The claim this check exists for, and the one no single role can make: the file Traefik is
+    # configured to write is the file the jail is configured to read. The two paths live in different
+    # files rendered by different roles, and a jail with a stale logpath starts happily, appears in
+    # the jail list, answers `status`, and matches nothing forever.
+    - name: The writer and the reader name the same access log
+      vars:
+        compose_doc: "{{ edge_verify_compose_raw.content | b64decode | from_yaml }}"
+        log_mount: >-
+          {{ compose_doc.services.traefik.volumes | select('search', ':/var/log/traefik$') | list
+             | first | default('') }}
+        log_host_side: "{{ log_mount.split(':')[0] }}"
+        # `./x` in a compose file is relative to the project directory, which the role puts at
+        # /opt/pangolin. Spelled literally here because verify.yml runs as its own play with no role
+        # defaults in scope - the same reason it names 192.0.2.0/24 further up.
+        host_log: "{{ ('/opt/pangolin/' + log_host_side[2:]) if log_host_side.startswith('./') else log_host_side }}"
+        jail_text: "{{ f2b_verify_jail_raw.content | b64decode }}"
+      ansible.builtin.assert:
+        that:
+          - log_mount | length > 0
+          - (host_log ~ '/access.log') in jail_text
+        fail_msg: >-
+          Traefik writes its access log under {{ log_mount | default('nowhere') }}, and the traefik
+          jail is not reading that path. Both roles converge green; the jail bans nothing.
+
+    # --- fail2ban -----------------------------------------------------------
+    # The role asserts this too, at the moment it acts. It is repeated here on purpose: verify.yml is
+    # the check that runs after every role has finished and every handler has flushed, which is the
+    # only point at which "the jail was up during the run" and "the jail is up" are different claims.
+    - name: Ask the running server what it is guarding
+      ansible.builtin.command:
+        cmd: fail2ban-client status
+      register: f2b_verify_status
+      changed_when: false
+
+    - name: Both jails are on the list the server gives
+      vars:
+        jails_line: "{{ f2b_verify_status.stdout_lines | select('search', 'Jail list') | list | first | default('') }}"
+      ansible.builtin.assert:
+        that:
+          - "'sshd' in jails_line"
+          - "'traefik' in jails_line"
+        fail_msg: >-
+          the server's jail list is {{ jails_line | default('empty') }}. A rendered jail that is not
+          running is the failure this whole block exists for.
+
+    - name: The Traefik filter is installed and matches an unauthorised response
+      ansible.builtin.slurp:
+        src: /etc/fail2ban/filter.d/traefik-auth.conf
+      register: f2b_verify_filter
+
+    - name: The filter says what the log format says
+      vars:
+        filter_text: "{{ f2b_verify_filter.content | b64decode }}"
+      ansible.builtin.assert:
+        that:
+          - "'401' in filter_text"
+          - "'<HOST>' in filter_text"
+        fail_msg: "the traefik filter no longer matches a 401 from a client address"
+
+    - name: Ask the traefik jail about itself
+      ansible.builtin.command:
+        cmd: fail2ban-client status traefik
+      register: f2b_verify_jail
+      changed_when: false
+
+    - name: The jail answers, and reports the counters a running jail has
+      vars:
+        jail_report: "{{ f2b_verify_jail.stdout | lower }}"
+      ansible.builtin.assert:
+        that:
+          - f2b_verify_jail.rc == 0
+          - "'currently banned' in jail_report"
+          - "'currently failed' in jail_report"
+        fail_msg: >-
+          the traefik jail does not answer, or it answers without the counters that mean it is
+          watching something: {{ f2b_verify_jail.stdout_lines | default([]) | join(' | ') }}

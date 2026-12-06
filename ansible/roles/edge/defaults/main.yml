@@ -1,0 +1,102 @@
+---
+# The edge stack, rendered rather than deployed by a hand. Every value a real installation must
+# change is a variable here, and every variable below is set to something that names no machine.
+#
+# Images are pinned by content digest, not by tag. A tag is a name that somebody else can move:
+# `docker compose up` on a Tuesday is not then the same deployment as on the Monday, and the
+# rollback that worked yesterday pulls a different image today. The digest is the address; the
+# version in the comment above it is only there so a reader knows what the digest is a digest *of*.
+#
+# The refs carry no registry host on purpose. `fosrl/pangolin` resolves to the registry Docker
+# documents as the default, which is where upstream publishes it; naming the registry in the file
+# would put a hostname in a repository whose identity gate treats a hostname as identity. Where an
+# image must be pulled from somewhere else, set the whole ref variable.
+
+# --- what runs -------------------------------------------------------------
+
+edge_pangolin_ref: "fosrl/pangolin@sha256:8faccdccb08f292c47596c6ca1705adf5267c18230a8fd4e057cc5be5c7908a8"  # fosrl/pangolin 1.9.4
+edge_gerbil_ref: "fosrl/gerbil@sha256:420f5210b6d1a6d3035f15c3938b5289fee5aeff51ffdcb9b217838338908885"  # fosrl/gerbil 1.6.0
+edge_traefik_ref: "traefik@sha256:652929a140a32d7cafafb13c6cdfab5376cfeff800f51397b87b524501ed02a8"  # traefik v3.7.9
+
+# Looked up against the registry on 2026-12-06, from the tags each image publishes. A digest here
+# is a claim about upstream's release; when it is bumped, re-read it from the registry rather than
+# copying the number a previous commit happened to carry.
+edge_pangolin_version: "1.9.4"
+edge_gerbil_version: "1.6.0"
+edge_traefik_version: "v3.7.9"
+
+# --- where it lives --------------------------------------------------------
+
+edge_project_dir: /opt/pangolin
+edge_compose_path: "{{ edge_project_dir }}/docker-compose.yml"
+edge_restart_policy: unless-stopped
+
+# --- the placeholders a real installation replaces -------------------------
+
+# The hostname the dashboard answers on, and the parent domain every resource hangs under. Both are
+# RFC 2606 reserved names: copied unchanged, this stack resolves nothing, which is the correct
+# failure for a sample and the wrong failure for a host.
+edge_dashboard_domain: pangolin.example.com
+edge_base_domain: example.com
+
+# Let's Encrypt wants a reachable address and will lock out a mailbox that is not yours.
+edge_acme_email: someone@example.com
+
+# The published value is inert, and the role refuses to *start* a stack that still carries it: see
+# tasks/main.yml. Supply the real one from outside the repository (ansible-vault, or an extra-vars
+# file that is not committed) exactly like the operator SSH keys in the base role.
+edge_server_secret: replace-with-a-long-random-secret
+# The literal this role compares against. It is a variable so the comparison cannot silently stop
+# working when somebody rewords the default above.
+edge_server_secret_placeholder: replace-with-a-long-random-secret
+
+# --- the ports ------------------------------------------------------------
+
+# Gerbil owns the published ports and Traefik shares its network namespace: that is upstream's
+# layout, not a choice made here. 51820 is the WireGuard data plane, 21820 the connector API.
+edge_gerbil_wireguard_port: 51820
+edge_gerbil_api_port: 21820
+edge_http_port: 80
+edge_https_port: 443
+
+# Inside the project network only; nothing here is published to the host. The three Pangolin
+# listeners are not interchangeable, and upstream's own layout names them by use: 3001 answers the
+# healthcheck and the Traefik config provider, 3000 is what Traefik routes api and websocket
+# traffic to, 3002 serves the dashboard. 3004 is Gerbil's own reachableAt.
+edge_pangolin_api_port: 3001
+edge_pangolin_dashboard_port: 3002
+edge_pangolin_proxy_port: 3000
+edge_gerbil_private_port: 3004
+
+# Where the connector keeps the WireGuard key it generates for itself on first start. It is named
+# as a path and never as a value: the key is created inside the container, by the container.
+edge_gerbil_key_container_path: /var/config/key
+
+# The version of the Badger Traefik plugin the dynamic config asks for.
+edge_badger_plugin_version: v1.4.0
+
+# --- what CI does not do --------------------------------------------------
+
+# A container is not a host: `docker compose up` inside the test instance needs a daemon, and
+# docker_manage_service is already false there for the same reason. The instance says so, and the
+# README says what that leaves unproven. On a real host this stays true.
+edge_manage_services: true
+
+# Validate the render with the same parser that will read it, `docker compose config`. It is the
+# compose analogue of `validate: python3 -m json.tool %s` on daemon.json. The test instance sets
+# this false because it has no container runtime at all, and the CI job then validates the file
+# the role actually wrote, outside the container, in its own step.
+edge_validate_compose: true
+
+# --- traefik --------------------------------------------------------------
+
+edge_traefik_log_level: INFO
+edge_traefik_access_log_enabled: true
+# Host path the access log lands on, which is the path the fail2ban traefik jail reads. One name,
+# held here, so the writer and the reader of that file cannot drift apart - and it has to match the
+# `./config/traefik/logs` bind in the compose template, which verify.yml asserts in so many words.
+# A jail pointed at a log that is never written is a jail that looks protective and sees nothing.
+edge_traefik_log_dir: "{{ edge_project_dir }}/config/traefik/logs"
+edge_traefik_access_log_host_path: "{{ edge_traefik_log_dir }}/access.log"
+# Read timeout for long-lived requests (terminals, large transfers). Upstream's default.
+edge_traefik_read_timeout: 30m

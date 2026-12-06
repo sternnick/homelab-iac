@@ -1,0 +1,70 @@
+# Managed by the edge role. Do not edit: the next run overwrites this file.
+#
+# The routers upstream's installer generates, with the two hostnames replaced by the role's
+# variables. Every `REPLACE` comment in the published guide resolves to edge_dashboard_domain and
+# edge_base_domain here, which is the point of rendering it: a value that has to be edited in four
+# places by hand is a value that gets edited in three.
+http:
+  middlewares:
+    badger:
+      plugin:
+        badger:
+          disableForwardAuth: true
+    redirect-to-https:
+      redirectScheme:
+        scheme: https
+  routers:
+    main-app-router-redirect:
+      rule: "Host(`{{ edge_dashboard_domain }}`)"
+      service: next-service
+      entryPoints:
+        - web
+      middlewares:
+        - redirect-to-https
+        - badger
+    next-router:
+      rule: "Host(`{{ edge_dashboard_domain }}`) && !PathPrefix(`/api/v1`)"
+      service: next-service
+      entryPoints:
+        - websecure
+      middlewares:
+        - badger
+      tls:
+        certResolver: letsencrypt
+    api-router:
+      rule: "Host(`{{ edge_dashboard_domain }}`) && PathPrefix(`/api/v1`)"
+      service: api-service
+      entryPoints:
+        - websecure
+      middlewares:
+        - badger
+      tls:
+        certResolver: letsencrypt
+    # WebSockets are served by the API process, not the dashboard process. Two routers with the
+    # same rule is not a duplication: the upgrade path is what separates them.
+    ws-router:
+      rule: "Host(`{{ edge_dashboard_domain }}`)"
+      service: api-service
+      entryPoints:
+        - websecure
+      middlewares:
+        - badger
+      tls:
+        certResolver: letsencrypt
+  services:
+    next-service:
+      loadBalancer:
+        servers:
+          - url: "http://pangolin:{{ edge_pangolin_dashboard_port }}"
+    api-service:
+      loadBalancer:
+        servers:
+          - url: "http://pangolin:{{ edge_pangolin_proxy_port }}"
+tcp:
+  serversTransports:
+    pp-transport-v1:
+      proxyProtocol:
+        version: 1
+    pp-transport-v2:
+      proxyProtocol:
+        version: 2
