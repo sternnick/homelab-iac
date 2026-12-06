@@ -114,6 +114,10 @@
           - compose_images | select('search', '@sha256:[0-9a-f]{64}') | list | length == 3
           - compose_images | select('search', ':latest') | list | length == 0
           - compose_images | select('search', ':[^/]+@') | list | length == 0
+          # A dot before the first slash means a registry host was named - `example.com/library/name`
+          # rather than `name`. `[.]` is a character class, not an escape: a backslash here would be at
+          # the mercy of two layers of string parsing to mean anything.
+          - compose_images | select('search', '^[^@]*[.][^@]*/') | list | length == 0
         fail_msg: >-
           the installed compose file is not digest-pinned as claimed, or it is not the three services
           this role renders. A ref that carries a tag can be moved by somebody else after the day

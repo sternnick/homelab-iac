@@ -8,16 +8,21 @@ re-run by a stranger: the gates, the commands, and the one dated manual run are 
 
 ## Status
 
-Built in day-blocks, one pull request each, each reviewed before the next begins. This table is the
-truth about what exists today; a later block's row stays `not yet` until its own PR lands.
+Built in day-blocks, one pull request each, each reviewed before the next begins. The State column
+names the pull request that landed a block, so it can never read `in this PR` from `main` - a column
+whose answer stays "in this PR" forever would make this the one table in the repository that
+describes a pull request instead of the code, and on `main` it did exactly that for four blocks.
+Rows stay `not yet` until their own PR lands. The row for a block that has just merged is rewritten
+to `merged in #N` by the *next* block's PR - the first commit in which that statement can be true -
+which is why one row below the newest is always the odd one out.
 
 | Block | What lands | State |
 |---|---|---|
-| 1 | MIT licence, this README, the identity gate and its self-test, gitleaks, CI | in this PR |
-| 2 | `terraform/modules/proxmox_vm`, an example, `tofu fmt`/`validate`, `tflint`, mock tests | in this PR |
-| 3 | Ansible `base` and `docker` roles, a disposable-instance test that proves idempotence | in this PR |
-| 4 | Ansible `edge` and `fail2ban` roles, rendered-compose validation | in this PR |
-| 5 | Evidence table, scope statement, verify runbook | not yet |
+| 1 | MIT licence, this README, the identity gate and its self-test, gitleaks, CI | merged in #1 |
+| 2 | `terraform/modules/proxmox_vm`, an example, `tofu fmt`/`validate`, `tflint`, mock tests | merged in #2 |
+| 3 | Ansible `base` and `docker` roles, a disposable-instance test that proves idempotence | merged in #3 |
+| 4 | Ansible `edge` and `fail2ban` roles, rendered-compose validation | merged in #4 |
+| 5 | Evidence table, scope statement, verify runbook | #5, this PR |
 | 6 | One dated manual run on a disposable guest, and the portfolio link | not yet |
 
 ## Why the gate comes before the code
@@ -172,6 +177,18 @@ docker compose -f ansible/tests/.rendered/docker-compose.yml config --quiet   # 
 The lint runs from inside `ansible/`, because `roles_path = roles` in `ansible.cfg` resolves against
 the working directory - the same way the harness invokes the playbook.
 
+## Verification: what proves what
+
+Every claim in this README has a row in [`docs/VERIFY.md`](docs/VERIFY.md): the check that
+establishes it, the job and stage it runs in, and the command that reproduces it. The same file
+carries the scope statement - the list of things a reader might reasonably assume and would be
+wrong to - and the table block 6 fills in from one dated manual run on a disposable guest.
+
+Two properties of that table are worth knowing before trusting it. It is maintained by hand, not
+generated, so a claim whose stage disappears is a row somebody has to fix; and it names stages that
+exist rather than describing intent, which is why the `ansible` rows cite harness labels verbatim
+(`converge (run 2) - every task must report ok, none changed`) rather than "the idempotence test".
+
 ## What this is not
 
 - Not a production system, and not a claim to have operated one.
@@ -180,7 +197,7 @@ the working directory - the same way the harness invokes the playbook.
   validated, not deployed by CI.
 - No blocked attacker, as of this block. The jails run and are listed by a live `fail2ban-client`,
   and the action they would take is `dummy` on a CI container. Block *that* is proven; block *the
-  ban* is not, and `docs/VERIFY.md` (block 5) is where a dated run on a real guest would say so.
+  ban* is not, and the empty row for it in `docs/VERIFY.md` is where a dated run would fill it in.
 - No HTTP/3 and no QUIC path: the 1.27 installer publishes `443/udp` and enables `http3`; this render
   does not, and says so here rather than leaving a missing port to be discovered.
 - Nothing here is a runbook for somebody else's infrastructure. Every value is a placeholder on
