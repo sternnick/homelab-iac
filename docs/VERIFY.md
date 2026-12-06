@@ -1,0 +1,163 @@
+# Verification
+
+This repository makes claims in prose. This file is the index of them: which check establishes each
+one, where that check runs, and - the part that matters more - what no check here establishes at all.
+
+Three rules keep it honest:
+
+1. **Every row names a stage that exists.** A row cites a job in `.github/workflows/ci.yml` or a
+   stage label in `ansible/tests/run.sh`. If the stage is removed, the row is wrong, and the row is
+   what a reader trusts, so it is fixed in the same commit that removes the stage.
+2. **A claim with no row is deleted from the README, not softened.** "Mostly works" is not a claim
+   this repository makes.
+3. **Numbers are counted from the files, and the counting command is given.** `7 cases` and
+   `27 cases` below are not estimates; each row shows how to arrive at the number.
+
+## Reproduce every automated check
+
+Nothing below needs a host, a credential, or a network connection to your own estate. Two commands
+need software installed (`gitleaks`, `docker`); the rest are offline.
+
+```sh
+python3 scripts/check-literals.py --self-test          # the gate's own rules, 27 cases
+python3 scripts/check-literals.py --all               # the scan, tracked + untracked
+
+gitleaks dir . --config .gitleaks.toml --redact --verbose
+gitleaks git . --config .gitleaks.toml --redact --verbose --log-opts="--all"
+
+tofu -chdir=terraform/modules/proxmox_vm init -backend=false && \
+tofu -chdir=terraform/modules/proxmox_vm validate && \
+tofu -chdir=terraform/modules/proxmox_vm test
+tofu -chdir=terraform/examples/basic-vm init -backend=false && \
+tofu -chdir=terraform/examples/basic-vm validate && \
+tofu -chdir=terraform/examples/basic-vm test
+tofu fmt -check -recursive terraform
+tflint --recursive
+
+cd ansible
+yamllint -c .yamllint .
+ansible-lint playbooks roles tests          # profile: production, from .ansible-lint
+ansible-playbook -i localhost, -c local playbooks/site.yml --syntax-check
+cd .. && bash ansible/tests/run.sh          # needs Docker on the machine running it
+docker compose -f ansible/tests/.rendered/docker-compose.yml config --quiet
+```
+
+`ansible-lint` and `yamllint` run from inside `ansible/` because `roles_path = roles` in
+`ansible.cfg` is resolved against the working directory. That is also how the harness invokes the
+playbook, so lint and runtime read the same tree.
+
+## Where each check runs
+
+| Job (`ci.yml`) | Step | What it is |
+|---|---|---|
+| `sanitize` | `Identity gate - self-test` | 27 assertions about the gate's own rules, through the same function the scan uses |
+| `sanitize` | `Identity gate - scan tracked and untracked files` | shape rules over the tree; the deny list comes from the `ESTATE_LITERALS` secret, and its absence prints `SKIP, not a pass` |
+| `sanitize` | `Secret scan - working tree` / `- full history` | gitleaks 8.30.1, pinned and checksum-verified, two scopes |
+| `terraform` | `Formatting`, `Module - init, validate, test`, `Example - init, validate, test`, `tflint` | schema, behaviour under `mock_provider`, and static analysis |
+| `ansible` | `yamllint`, `ansible-lint`, `Syntax check` | style and parse, before anything executes |
+| `ansible` | `Converge, converge again, then verify on a disposable container` | the claim-bearing stages of `tests/run.sh`: see below |
+| `ansible` | `Validate the rendered compose file` | `docker compose config --quiet` on the file the role installed, on the runner |
+
+The harness prints thirteen stage labels; five of them are setup (`provision the controller`, `copy
+the playbook tree in`, `install the collections`, `generate the operator key`, `all checks passed`).
+These are the eight that establish a claim, in the order they run:
+
+| Stage label | What it establishes |
+|---|---|
+| `build the disposable instance` | an Ubuntu 24.04 pinned by digest, with systemd |
+| `start it` | the instance reaches `running` or `degraded` under systemd |
+| `converge (run 1)` | the playbook applies from nothing |
+| `converge (run 2) - every task must report ok, none changed` | **`changed=0`**: every role describes its desired state rather than repeatedly moving toward it |
+| `the firewall guard refuses an empty allow list` | the refusal fires, and `rescue` asserts the message is the lockout guard |
+| `the edge guard refuses to start a stack on the published placeholder secret` | the refusal fires, and `rescue` asserts it names the placeholder |
+| `take the rendered compose file out for the job to validate` | the render exists, contains a digest, and leaves the container as an artifact |
+| `verify` | 15 assert tasks reading the machine's state |
+
+## Claims, and the evidence for each
+
+| Claim | Evidence | Automated | Reproduce |
+|---|---|---|---|
+| No host identity in the tree | `sanitize` / identity gate scan, 0 findings | yes | `python3 scripts/check-literals.py --all` |
+| The gate's own rules work | `sanitize` / self-test, 27 cases | yes | `--self-test` |
+| No credential in the tree or the history | `sanitize` / both gitleaks steps | yes | the two `gitleaks` commands above |
+| The Terraform module expands one guest per map entry, and every input reaches the resource | `terraform` / `Module - ... test`, run `one_guest_per_instance` | yes | `tofu test` in the module |
+| Two entries stay distinct | run `two_instances_stay_distinct` | yes | same |
+| Four inputs are refused: reserved VM ID, address without prefix length, undersized memory, a non-key | runs `refuses_a_reserved_vm_id`, `refuses_an_address_without_a_prefix_length`, `refuses_undersized_memory`, `refuses_a_key_that_is_not_a_public_key` | yes | same; count with `grep -c '^run ' terraform/modules/proxmox_vm/tests/validations.tftest.hcl` -> 6, plus 1 in the example = 7 |
+| The module is formatted, valid, and passes `tflint` | `terraform` / `Formatting`, `init`+`validate`, `tflint` | yes | commands above |
+| A fresh host converges to the hardened state, and a second run changes nothing | `ansible` / harness stages `converge (run 1)` and `converge (run 2)` | yes | `bash ansible/tests/run.sh`, read the two `PLAY RECAP` lines |
+| sshd's effective configuration is the hardened one | `verify` / `sshd -T` assert | yes | `sshd -T` |
+| The firewall is active and permits the configured source | `verify` / `ufw status verbose` assert | yes | `ufw status verbose` |
+| The sudoers fragment and the journal cap are in force | `verify` / `visudo -cf`, journald assert | yes | commands in the task names |
+| `daemon.json` carries the log caps, `live-restore`, `no-new-privileges` | `verify` / parsed-JSON assert | yes | `python3 -m json.tool /etc/docker/daemon.json` |
+| Every edge image is pinned by digest, with no tag and no registry host | `verify` / "the compose file is the render" assert; `ansible` / compose validation step | yes | read `/opt/pangolin/docker-compose.yml` |
+| The edge compose file the role installed parses under the real parser | `ansible` / `Validate the rendered compose file` | yes | `docker compose config --quiet` |
+| `config.yml` is mode 0600 and carries the values the role claims | `verify` / mode + parsed-YAML assert | yes | `stat -c %a` and `python3 -c 'import yaml...'` |
+| Traefik writes its access log where the mount maps it, and the jail reads that path | `verify` / "writer and reader" assert, derived from the render and the jail drop-in | yes | compare the two files by hand |
+| A `traefik.config_token`, if set, is on both sides of the poll | `verify` / "both sides" assert | yes | render with a token and compare |
+| fail2ban runs, lists both jails, and each answers by name | `verify` / jail asserts; also in-role in `roles/fail2ban` | yes | `fail2ban-client status`, `fail2ban-client status sshd` |
+| The jail configuration parses under `fail2ban-client -t` | in-role parse task (both runs) | yes | `fail2ban-client -t` |
+| The placeholder secret is refused when the stack would be started | `ansible` / guard stage, `rescue` asserts the message | yes | `tests/guard-edge.yml` with `edge_manage_services: true` |
+
+## What no check here proves
+
+This list is the scope statement. Each line is a thing a reader might reasonably assume from the
+tables above, and would be wrong to.
+
+- **That Terraform provisions anything.** No `apply`, no plan, no state, no provider API call. The
+  module's behaviour is proven against `mock_provider`; a Proxmox host accepting the request is not
+  tested here.
+- **That the edge stack runs.** No image is pulled, no container starts, nothing listens, no port is
+  opened. CI proves the *bytes* (pinned refs, valid compose, correct modes) and nothing about
+  runtime behaviour.
+- **That a certificate is issued**, that DNS resolves, or that a domain exists. All names are RFC
+  2606 placeholders, and the ACME resolver is never exercised.
+- **That fail2ban bans.** The jails are live and listed, and the action is `dummy`: it counts matches
+  and drops nothing, because a nested container has no dependable netfilter.
+- **That WireGuard tunnels traffic.** Gerbil generates its own key inside its container at first
+  start; no key material exists in this tree, and no tunnel is established or tested.
+- **HTTP/3 / QUIC.** Not enabled. The 1.27 installer publishes `443/udp` and enables `http3`; this
+  render does neither, so the capability is absent rather than unverified.
+- **That the Docker daemon runs.** `docker_manage_service: false` in the test instance; the role's
+  package and configuration work is proven, the daemon is not.
+- **That anyone could log in afterwards.** The base role's SSH hardening is asserted through
+  `sshd -T`; an actual login against the hardened configuration is not attempted.
+- **That this is operable.** No monitoring, no backup, no upgrade path, no incident. It is a sample.
+
+## The one dated manual run
+
+Block 6 performed a single manual run on a disposable guest and recorded it here. Until then every
+field below is empty on purpose, because a filled-in template would be a claim nobody made.
+
+| Field | Value |
+|---|---|
+| Date (UTC) | *not yet performed* |
+| Guest | *not yet performed* |
+| Host OS / versions | *not yet performed* |
+| `tofu plan` / `apply` result | *not yet performed* |
+| First converge, `PLAY RECAP` | *not yet performed* |
+| Second converge, `changed=` | *not yet performed* |
+| Edge stack running (`docker compose ps`) | *not yet performed* |
+| Certificate issued | *not yet performed* |
+| A real ban (client blocked, then unbanned) | *not yet performed* |
+| Removed afterwards | *not yet performed* |
+
+## Last full run
+
+`ci` run **#14**, 2026-12-06, commit `e39fd8a3`:
+https://github.com/sternnick/homelab-iac/actions/runs/47641616494
+
+```
+sanitize   pass      6s
+terraform  pass      9s
+ansible    pass   3m12s
+
+=== converge (run 1) ===
+localhost : ok=44   changed=30   unreachable=0    failed=0    skipped=7    rescued=0    ignored=0
+=== converge (run 2) - every task must report ok, none changed ===
+localhost : ok=41   changed=0    unreachable=0    failed=0    skipped=6    rescued=0    ignored=0
+=== verify ===
+localhost : ok=32   changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+```
+
+`ok=32` in the `verify` stage counts tasks, not assertions; the stage contains 15 assert tasks
+(`grep -c 'assert:' ansible/tests/verify.yml`) plus the reads they assert on.
