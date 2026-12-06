@@ -33,12 +33,14 @@
     enabled: true
   when: docker_manage_repository | bool
 
+# No cache_valid_time here, unlike the other apt tasks: a repository added seconds ago is not in
+# an index the task was told to consider fresh, and the failure it produces is "Unable to locate
+# package docker-ce", which names neither the cache nor its age.
 - name: Install Docker
   ansible.builtin.apt:
     name: "{{ docker_packages }}"
     state: present
     update_cache: true
-    cache_valid_time: 3600
 
 # Validated by the same parser that will read it. A daemon.json with one trailing comma leaves a
 # host whose container runtime refuses to start, and the message names a line number nobody wrote.

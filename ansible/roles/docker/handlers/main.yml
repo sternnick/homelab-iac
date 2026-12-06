@@ -1,5 +1,8 @@
 ---
+# The handler is guarded for the same reason the task is: `daemon.json` changes on a CI container
+# too, and an unguarded restart would then try to run a daemon the instance declared it cannot host.
 - name: Restart docker
   ansible.builtin.service:
     name: docker
     state: restarted
+  when: docker_manage_service | bool

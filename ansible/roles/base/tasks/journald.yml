@@ -1,4 +1,15 @@
 ---
+# Same class of bug as /run/sshd: a directory the role writes INTO is not guaranteed to exist on a
+# minimal install, and `template` refuses rather than creating it. Created here so the role does not
+# depend on which package happened to ship the image.
+- name: Ensure the journald drop-in directory exists
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
 - name: Cap the journal on disk
   ansible.builtin.template:
     src: 99-journald-cap.conf.j2

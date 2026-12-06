@@ -71,7 +71,10 @@ if ! printf '%s\n' "${second}" | grep -Eq 'changed=0[^0-9].*failed=0'; then
 fi
 
 log "the firewall guard refuses an empty allow list"
-docker exec --workdir /work "${container}" /opt/ansible/bin/ansible-playbook -i localhost, -c local tests/guard.yml
+# The empty list goes in as extra vars: they outrank task vars, so this is the only way to make the
+# play's own inputs disagree with the ones the harness supplied.
+docker exec --workdir /work "${container}" /opt/ansible/bin/ansible-playbook -i localhost, -c local \
+    -e '{"base_admin_sources": [], "base_manage_firewall": true}' tests/guard.yml
 
 log "verify"
 docker exec --workdir /work "${container}" /opt/ansible/bin/ansible-playbook -i localhost, -c local tests/verify.yml
