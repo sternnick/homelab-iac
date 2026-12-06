@@ -7,6 +7,7 @@ module "vm" {
   bridge          = var.bridge
   gateway         = var.gateway
   ssh_public_keys = var.ssh_public_keys
+  on_boot         = var.on_boot
   instances       = var.instances
 }
 

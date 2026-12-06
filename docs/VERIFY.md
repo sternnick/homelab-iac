@@ -10,8 +10,9 @@ Three rules keep it honest:
    what a reader trusts, so it is fixed in the same commit that removes the stage.
 2. **A claim with no row is deleted from the README, not softened.** "Mostly works" is not a claim
    this repository makes.
-3. **Numbers are counted from the files, and the counting command is given.** `7 cases` and
-   `27 cases` below are not estimates; each row shows how to arrive at the number.
+3. **Numbers are counted from the files, and the counting command is given.** `9 cases`, `27 cases`
+   and `15 assert tasks` below are not estimates; each row shows how to arrive at the number, and
+   each was recounted on the day this file last changed.
 
 ## Reproduce every automated check
 
@@ -82,7 +83,8 @@ These are the eight that establish a claim, in the order they run:
 | No credential in the tree or the history | `sanitize` / both gitleaks steps | yes | the two `gitleaks` commands above |
 | The Terraform module expands one guest per map entry, and every input reaches the resource | `terraform` / `Module - ... test`, run `one_guest_per_instance` | yes | `tofu test` in the module |
 | Two entries stay distinct | run `two_instances_stay_distinct` | yes | same |
-| Four inputs are refused: reserved VM ID, address without prefix length, undersized memory, a non-key | runs `refuses_a_reserved_vm_id`, `refuses_an_address_without_a_prefix_length`, `refuses_undersized_memory`, `refuses_a_key_that_is_not_a_public_key` | yes | same; count with `grep -c '^run ' terraform/modules/proxmox_vm/tests/validations.tftest.hcl` -> 6, plus 1 in the example = 7 |
+| Four inputs are refused: reserved VM ID, address without prefix length, undersized memory, a non-key | runs `refuses_a_reserved_vm_id`, `refuses_an_address_without_a_prefix_length`, `refuses_undersized_memory`, `refuses_a_key_that_is_not_a_public_key` | yes | same; count with `grep -c '^run ' terraform/modules/proxmox_vm/tests/validations.tftest.hcl` -> 6, plus 3 in the example = 9 |
+| A variable the example accepts reaches the module, and the default is unchanged | example runs `on_boot_reaches_the_guest`, `the_default_still_boots` | yes | `tofu test` in the example. The pair is mutation-tested: delete `on_boot = var.on_boot` from the module block and the first run fails with "The example took an on_boot and did not pass it to the module" |
 | The module is formatted, valid, and passes `tflint` | `terraform` / `Formatting`, `init`+`validate`, `tflint` | yes | commands above |
 | A fresh host converges to the hardened state, and a second run changes nothing | `ansible` / harness stages `converge (run 1)` and `converge (run 2)` | yes | `bash ansible/tests/run.sh`, read the two `PLAY RECAP` lines |
 | sshd's effective configuration is the hardened one | `verify` / `sshd -T` assert | yes | `sshd -T` |
@@ -127,7 +129,94 @@ tables above, and would be wrong to.
   one command (`gh pr view N --json state,mergedAt`) instead of trusting prose - which is the whole
   reason this file exists.
 
-## The one dated manual run
+## The manual run: procedure, and what it must not touch
+
+One guest, created by `terraform/examples/basic-vm` on one approved node, destroyed at the end of the
+same session. Nothing else on that node - not another guest, not a bridge, not a datastore, not a
+firewall rule - is in scope, and a step that would change one is a step that stops the run.
+
+**The inputs are never in this repository.** The endpoint, the node name, the template ID, the bridge,
+the gateway, the address, the VM ID and the operator's public key are all identity. They arrive as
+`TF_VAR_*` in the shell or from a tfvars file outside the checkout. The identity gate is the proof: a
+run that pasted a real address into this file would fail CI, which is the intended outcome and the
+reason the file is written this way.
+
+```sh
+# 0. inputs, in the shell, from wherever the operator keeps them - never in a committed file
+export TF_VAR_proxmox_endpoint='https://<node>:8006/'
+export TF_VAR_proxmox_api_token='<user>@<realm>!<tokenid>=<secret>'
+export TF_VAR_node='<node>'
+export TF_VAR_template_vm_id='<an existing cloud-init template>'
+export TF_VAR_bridge='<bridge>'
+export TF_VAR_gateway='<gateway>'
+export TF_VAR_ssh_public_keys='["ssh-ed25519 <operator key>"]'
+
+# 1. a free VM ID and a free address, established by reading, not by guessing
+#    (a collision is the failure this step exists for, and `tofu` will not detect one for you)
+timeout 30 curl -sk --header "Authorization: OVTOKEN ..." '<node>/api2/json/cluster/resources?type=vm' \
+  | python3 -c "import json,sys; print(sorted(r['vmid'] for r in json.load(sys.stdin)['data]))"
+
+# 2. plan, reviewed by a human, BEFORE anything exists
+cd terraform/examples/basic-vm
+timeout 300 tofu init -backend=false -input=false && timeout 300 tofu plan \
+  -var="instances={throwaway-01={vm_id=<id>,cores=2,memory_mb=2048,disk_gb=8,ipv4_address=<ip>/24,tags=[\"throwaway\"]}}" \
+  -var='on_boot=false'
+#    ACCEPT ONLY IF the plan is exactly: 1 to create, 0 to change, 0 to destroy.
+#    Any "change" or "destroy" against an existing resource is a STOP, not a detail.
+
+# 3. apply, then read the constraints back from the output rather than from the tfvars
+timeout 600 tofu apply ...same -var flags...
+timeout 60 tofu output -json | python3 -c "...assert on_boot is false and throwaway is in tags..."
+
+# 4. Ansible, twice, against that one guest (an inventory outside the checkout)
+timeout 900 ansible-playbook -i <inventory> playbooks/site.yml -e @<vars file>
+timeout 900 ansible-playbook -i <inventory> playbooks/site.yml -e @<vars file>   # must be changed=0
+timeout 900 bash ansible/tests/verify.yml-style assertions                          # or: tests/verify.yml -i <inventory>
+
+# 5. the stack, for the first time: edge_manage_services=true, and `docker compose ps` shows three
+#    running containers. This is the row CI cannot fill.
+
+# 6. one real ban, then its unban - see "How the ban is produced without endangering the session"
+
+# 7. destroy, and keep the output
+timeout 600 tofu destroy ...same -var flags...
+```
+
+### How the ban is produced without endangering the session
+
+The sshd jail is the obvious target and the wrong one. A ban is applied to the **source address of the
+auth failures**, so a demo against `sshd` on a guest you are logged into bans the address you are
+connecting from, and the recovery from that is an out-of-band console on a host this run is not
+allowed to touch. Worse: if the failures come from the guest itself, the address is often loopback,
+and `ignoreip` covers loopback - so the run would report "no ban happened" about a jail working
+exactly as configured.
+
+So the ban is demonstrated on the **traefik jail**, which is also the more interesting proof, because
+it is the jail that depends on the day-4 pairing of two files rendered by two roles:
+
+```sh
+# from inside the guest, against the dashboard's own 401 path, N > fail2ban_traefik_maxretry times
+for i in $(seq 1 20); do curl -sk -o /dev/null -w '%{http_code}\n' https://<guest-address>/api/v1/auth/login; done
+
+fail2ban-client status traefik                 # Currently banned: 1, and the address in the list
+iptables -S f2b-traefik                        # the rule that is the ban, not a log line about one
+curl -sk -m 5 https://<guest-address>/         # now it does not answer
+fail2ban-client set traefik unbanip <address>  # explicit, so the unban is a step and not a timeout
+curl -sk -m 5 -o /dev/null -w '%{http_code}\n' https://<guest-address>/   # answering again
+```
+
+What each line proves, and what it does not: the ban is real because a socket stops answering, and the
+recovery is real because the same socket answers after one named command. It says nothing about
+whether the filter would have caught a slower attacker - that is a `maxretry` and `findtime` judgement,
+not a fact.
+
+### What gets written into the table below
+
+**Masked, always.** Node name, VM ID, address, bridge, template ID and the operator key are identity
+or credentials, and the gate will fail the commit if they appear. The convention is the one the gate
+prints: `192.0.2.x` for a real address, `<node>` for a host, `sha256:<first 12>...` for a digest, and
+the ban/banless fact stated in words rather than as an IP. A record that cannot be published without
+redacting it is a record that should have been written redacted.
 
 Block 6 performed a single manual run on a disposable guest and recorded it here. Until then every
 field below is empty on purpose, because a filled-in template would be a claim nobody made.
@@ -147,17 +236,17 @@ field below is empty on purpose, because a filled-in template would be a claim n
 
 ## Last full run
 
-Run **#15**, 2026-12-06, on `main` at `3367b7d0` (the merge of PR #4):
-https://github.com/sternnick/homelab-iac/actions/runs/47643117238
+Run **#21**, 2026-12-06, on `main` at `5b428d8` (the merge of PR #5):
+https://github.com/sternnick/homelab-iac/actions/runs/47645596349
 
-That is the run the claim table above describes, because it is the newest one on `main`. It goes
-stale on every merge, so check rather than trusting it:
+That is the newest green run on the default branch, which is the run the claim table above describes.
+It goes stale on every merge, so check it rather than trusting the number here:
 
 ```sh
 gh run list --repo sternnick/homelab-iac --workflow ci --branch main --limit 1
 ```
 
-`sanitize` pass 8 s - `terraform` pass 9 s - `ansible` pass 2 m 58 s
+`sanitize` pass 8 s - `terraform` pass 11 s - `ansible` pass 1 m 55 s
 
 ```
 === converge (run 1) ===
@@ -174,8 +263,12 @@ rendered compose: .../ansible/tests/.rendered/docker-compose.yml (99 lines)
 localhost : ok=32   changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
 ```
 
-The two `rescued=1` lines are the negative tests: in each, the `rescue` block asserts *why* the role
-failed, so a refusal that fired for an unrelated reason still reddens the stage.
+Job wall-clock is a property of the runner, not of the code: the same tree has taken 115 s and 178 s.
+The recaps above are what the stages assert, and those are stable.
+
+The two `rescued=1` lines are successes, and they read like failures unless said otherwise: each
+`rescue` block asserts *why* the role refused, so a refusal that fired for an unrelated reason still
+reddens the stage.
 
 `ok=32` in the `verify` stage counts tasks, not assertions; that stage contains 15 assert tasks
 (`grep -c 'assert:' ansible/tests/verify.yml`) plus the reads they assert on.

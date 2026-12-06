@@ -99,6 +99,19 @@ run "one_guest_per_instance" {
     condition     = contains(proxmox_virtual_environment_vm.this["edge-01"].tags, "iac")
     error_message = "The module's own tag must survive the merge."
   }
+
+  # The two keys a disposable guest is identified by, seen from the output rather than the resource.
+  # A runbook writes these down as evidence after an apply; an apply cannot inspect a resource
+  # address, so if the output did not carry them the evidence would be unverifiable by design.
+  assert {
+    condition     = output.vms["edge-01"].on_boot == true
+    error_message = "The vms output must report on_boot, or the runbook cannot show the constraint held."
+  }
+
+  assert {
+    condition     = contains(output.vms["edge-01"].tags, "edge")
+    error_message = "The vms output must report the merged tags, not just the ID and the address."
+  }
 }
 
 run "two_instances_stay_distinct" {

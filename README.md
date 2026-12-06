@@ -109,7 +109,7 @@ tflint --recursive
 | formatting | `tofu fmt -recursive -check` |
 | schema | `tofu init -backend=false` then `tofu validate`, in the module and in the example |
 | static analysis | `tflint`, ruleset pinned, `terraform_documented_variables`/`_outputs` on |
-| behaviour (7 cases) | `tofu test` with `mock_provider`: the map expands one guest per entry, every input reaches the resource, and four validations refuse the values they exist for (reserved VM ID, address without a prefix length, undersized memory, a key that is not a key) |
+| behaviour (9 cases) | `tofu test` with `mock_provider`: the map expands one guest per entry, every input reaches the resource, four validations refuse the values they exist for (reserved VM ID, address without a prefix length, undersized memory, a key that is not a key), and two cases assert that a variable the example accepts is actually handed to the module - one for `on_boot = false`, one that the default still boots |
 
 The tests prove the module's logic, and no more: they cannot prove a Proxmox host accepts the
 request, because that needs a host. `docs/VERIFY.md` (block 5) carries the dated manual check on a
