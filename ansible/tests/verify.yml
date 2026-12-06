@@ -159,6 +159,24 @@
         src: /opt/pangolin/config/traefik/traefik_config.yml
       register: edge_verify_traefik_raw
 
+    # One decision rendered into two files: a token in config.yml with no bearer header makes Traefik
+    # poll a 401 for ever, and that looks exactly like "the routes have not appeared yet".
+    - name: The config token, if set, is on both sides of the poll
+      vars:
+        app_doc: "{{ edge_verify_config_raw.content | b64decode | from_yaml }}"
+        traefik_doc: "{{ edge_verify_traefik_raw.content | b64decode | from_yaml }}"
+        app_token: "{{ (app_doc.traefik | default({})).get('config_token', '') }}"
+        proxy_auth: >-
+          {{ (((traefik_doc.providers | default({})).get('http', {})).get('headers', {})).get('Authorization', '') }}
+      ansible.builtin.assert:
+        that:
+          - (app_token | length == 0 and proxy_auth | length == 0)
+            or (app_token | length > 0 and proxy_auth == 'Bearer ' ~ app_token)
+        fail_msg: >-
+          config.yml carries {{ 'a token' if app_token | length > 0 else 'no token' }} and Traefik
+          sends {{ 'a bearer header' if proxy_auth | length > 0 else 'none' }}. Half a pairing is a
+          401 nobody reads.
+
     # Two claims that are easy to lose and impossible to notice: that access logging is on at all,
     # and that it lands where the fail2ban jail is looking. If the writer and the reader disagree,
     # the jail is live, listed, and blind - so the agreement is asserted here, on the writer's side.

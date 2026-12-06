@@ -23,6 +23,14 @@ services:
     image: {{ edge_pangolin_ref }}
     container_name: pangolin
     restart: {{ edge_restart_policy }}
+    # The 1.27 installer caps the control plane at 2 GiB. Kept, because the box that runs this also
+    # runs everything else, and an unbounded Node process is how one stack takes the host down.
+    deploy:
+      resources:
+        limits:
+          memory: {{ edge_pangolin_memory_limit }}
+        reservations:
+          memory: {{ edge_pangolin_memory_reservation }}
     volumes:
       - ./config:/app/config
     # The connector containers wait on this healthcheck through depends_on, so a Pangolin that

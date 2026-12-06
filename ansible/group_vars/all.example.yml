@@ -30,6 +30,11 @@ base_journald_system_max_use: "200M"
 # refusal is real rather than aspirational.
 edge_server_secret: replace-with-a-long-random-secret
 
+# Optional, and empty means no token: Pangolin 1.27 can protect the endpoint Traefik polls its routing
+# table from. When set, it goes into BOTH config.yml and traefik_config.yml from this one value, and
+# verify.yml asserts they agree. A secret: keep it out of this file, same as the one above.
+# edge_traefik_config_token: <generate one, do not paste it here>
+
 # The two hostnames every router and CORS entry is built from. Replace both, or the stack serves a
 # domain nobody owns.
 edge_dashboard_domain: pangolin.example.com

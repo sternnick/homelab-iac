@@ -140,12 +140,28 @@ Two things in `edge` are decisions rather than defaults, and both are tested:
   somebody else can move, so `up` on Tuesday would not be Monday's deployment, and the rollback that
   worked yesterday pulls something different today. The refs here carry no registry host either,
   which is both where upstream publishes these images and what this repository's identity gate
-  allows; the version each digest belongs to is written in the comment above it.
+  allows; the version each digest belongs to is written in the comment above it. Current pins, read
+  from the registry on 2026-12-06: `fosrl/pangolin` 1.27.2, `fosrl/gerbil` 1.6.0, `traefik` v3.7.20
+  - the Traefik release that closed the December 2026 CVEs, and the Pangolin the live edge runs. The
+  tag list has to be read with a semantic-version comparison: sorted as strings, `1.9.4` comes after
+  `1.27.2`, which is exactly how this file first pinned a year-old build.
 - **A placeholder secret cannot bring a host up.** The role ships `edge_server_secret` as the same
   string the published guide tells you to replace. `edge_manage_services: true` with that value still
   in place is a refusal, on the first task, before a directory is created - and
   `ansible/tests/guard-edge.yml` forces the refusal to happen and asserts *why* it happened. The
   other negative test, `ansible/tests/guard.yml`, does the same for the firewall's empty-source lockout.
+
+The render tracks Pangolin 1.27's installer layout, read from the `1.27.2` tag rather than from the
+manual-install page (which still shows the older file). The 1.27 additions that are reflected, and
+the ones that are not, are named rather than left to be discovered:
+
+| 1.27 change | Here |
+|---|---|
+| optional `traefik.config_token`, mirrored as a bearer header on the Traefik HTTP provider | supported via `edge_traefik_config_token`, empty by default. Both files render from the one value, and `verify.yml` asserts the pair agrees - a token without its header is a Traefik that polls a 401 for ever |
+| `deploy.resources.limits.memory: 2g` on the control plane | reflected, as `edge_pangolin_memory_limit` and `edge_pangolin_memory_reservation` |
+| Traefik log rotation caps (`maxSize`, `maxBackups`, `maxAge`, `compress`) | reflected; they matter to the jail, which reopens a rotated file because its backend is `polling` |
+| HTTP/3 (`443/udp` plus `entryPoints.websecure.http3`) | **not enabled**, and listed under "What this is not" |
+| `caServer` named explicitly in the ACME resolver | **deliberately omitted**: Traefik uses the production authority anyway, and this file need not name a live endpoint |
 
 ```sh
 cd ansible && yamllint -c .yamllint . && ansible-lint playbooks roles tests
@@ -165,11 +181,8 @@ the working directory - the same way the harness invokes the playbook.
 - No blocked attacker, as of this block. The jails run and are listed by a live `fail2ban-client`,
   and the action they would take is `dummy` on a CI container. Block *that* is proven; block *the
   ban* is not, and `docs/VERIFY.md` (block 5) is where a dated run on a real guest would say so.
-- Nothing here is a runbook for somebody else's infrastructure. Every value is a placeholder on
-  purpose, and the gate is what keeps it that way.
-- No `apply` against a live estate, and no Terraform state or remote backend in this repository.
-- No DNS, no certificate issuance, no provisioned public host: the edge stack is rendered and
-  validated, not deployed by CI.
+- No HTTP/3 and no QUIC path: the 1.27 installer publishes `443/udp` and enables `http3`; this render
+  does not, and says so here rather than leaving a missing port to be discovered.
 - Nothing here is a runbook for somebody else's infrastructure. Every value is a placeholder on
   purpose, and the gate is what keeps it that way.
 

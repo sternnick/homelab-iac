@@ -17,6 +17,12 @@ providers:
   http:
     endpoint: "http://pangolin:{{ edge_pangolin_api_port }}/api/v1/traefik-config"
     pollInterval: "5s"
+{% if edge_traefik_config_token | length > 0 %}
+    # The other half of config.yml's traefik.config_token. Without this the poll gets a 401 the
+    # operator sees only as "routes never appear".
+    headers:
+      Authorization: "Bearer {{ edge_traefik_config_token }}"
+{% endif %}
   file:
     filename: "/etc/traefik/dynamic_config.yml"
 
@@ -29,6 +35,13 @@ experimental:
 log:
   level: "{{ edge_traefik_log_level }}"
   format: common
+  # The 1.27 installer's rotation caps. They matter to another role: an access log that grows
+  # without bound fills the disk the jail is watching, and the jail's polling backend reopens a
+  # rotated file (that is what polling buys over inotify here).
+  maxSize: 100
+  maxBackups: 3
+  maxAge: 3
+  compress: true
 
 # The file the fail2ban traefik jail watches. `common` is CLF, which is what that jail's filter is
 # written against; switching this to `json` means switching the filter too, and the assert in
